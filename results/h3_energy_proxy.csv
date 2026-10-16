@@ -1,0 +1,9 @@
+design,payload_bytes,total_cycles,context_cycles,mmio_writes,context_reload_events,green_cost,relative_speedup_vs_no_crf
+H3_multi_context,128,128,36,1,0,136,4.59
+No_CRF_reload_lower_bound,128,524,432,12,1,624,1.00
+H3_multi_context,256,196,36,1,0,204,3.39
+No_CRF_reload_lower_bound,256,592,432,12,1,692,1.00
+H3_multi_context,512,348,36,1,0,356,2.37
+No_CRF_reload_lower_bound,512,744,432,12,1,844,1.00
+H3_multi_context,1024,620,36,1,0,628,1.78
+No_CRF_reload_lower_bound,1024,1016,432,12,1,1116,1.00

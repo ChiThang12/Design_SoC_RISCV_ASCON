@@ -1,0 +1,16 @@
+Copyright 1986-2021 Xilinx, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2021.2 (win64) Build 3367213 Tue Oct 19 02:48:09 MDT 2021
+| Date         : Sun Oct  4 16:05:23 2026
+| Host         : ChiThang running 64-bit major release  (build 9200)
+| Command      : report_timing -delay_type min -sort_by slack -max_paths 5000 -nworst 5000 -slack_lesser_than 0 -file D:/PRJ_SoC/fpga_soc_v1/full_hold_violations.rpt
+| Design       : soc_hs
+| Device       : 7z020-clg400
+| Speed File   : -1  PRODUCTION 1.12 2019-11-22
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+No timing paths found.
+
+
