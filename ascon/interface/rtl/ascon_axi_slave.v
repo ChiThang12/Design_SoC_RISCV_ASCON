@@ -38,7 +38,9 @@
 //               core_data_len không còn hardcode = 7'd8.
 //               CPU ghi số byte thực của PT vào register này trước khi start.
 // ============================================================================
-module ascon_axi_slave #(
+// Legacy copy intentionally has a non-canonical module name.  Production
+// synthesis must use ascon/interface/ascon_axi_slave.v via rtl_manifest.f.
+module ascon_axi_slave_legacy_do_not_use #(
     parameter ADDR_WIDTH = 32,
     parameter DATA_WIDTH = 32,
     parameter ID_WIDTH   = 4

@@ -7,13 +7,8 @@
 // Changes vs v2.3:
 //   FIX-MODE-OVERLAP : reg_mode[0] và core_enc_dec trước đây cùng dùng bit[0]
 //                      khiến "chọn variant" và "chọn hướng" xung đột nhau.
-//                      Fix: reg_mode[1] = direction (enc=0/dec=1),
-//                           reg_mode[0] = variant   (128=0/128a=1).
-//                      Bảng giá trị ghi ADDR_MODE:
-//                        0x0 = ASCON-128  Encrypt
-//                        0x1 = ASCON-128a Encrypt
-//                        0x2 = ASCON-128  Decrypt
-//                        0x3 = ASCON-128a Decrypt
+//                      Production mode contract: only NIST Ascon-AEAD128.
+//                      reg_mode[1] selects direction; reg_mode[0] is zero.
 //
 // Changes vs v2.2:
 //   FIX-INCR-BURST : WR_DATA không tăng wr_addr_lat qua các beat của burst.
@@ -226,7 +221,17 @@ module ascon_axi_slave #(
         ADDR_AD_DATA_0  = 12'h058,
         ADDR_AD_DATA_1  = 12'h05C,
         ADDR_AD_DATA_2  = 12'h060,
-        ADDR_AD_DATA_3  = 12'h064;
+        ADDR_AD_DATA_3  = 12'h064,
+        // CPU-direct upper half of the NIST AEAD128 rate block.
+        // Existing software using PTEXT_0/1 remains ABI-compatible.
+        ADDR_PTEXT_2    = 12'h068,
+        ADDR_PTEXT_3    = 12'h06C;
+
+    localparam [11:0]
+        // CPU-direct ciphertext upper/lower second half of a 128-bit block.
+        // Kept outside the legacy contiguous result area for ABI compatibility.
+        ADDR_CTEXT_2   = 12'h070,
+        ADDR_CTEXT_3   = 12'h074;
 
     // =========================================================================
     // Write FSM states
@@ -255,8 +260,10 @@ module ascon_axi_slave #(
     reg [ID_WIDTH-1:0] wr_id_lat;
     reg [31:0]         wr_data_lat;
     reg [3:0]          wr_strb_lat;
-    // wr_len_lat removed (unused)
-    // wr_beat_cnt removed (unused)
+    reg [7:0]          wr_len_lat;
+    reg [7:0]          wr_beat_cnt;
+    reg [1:0]          wr_burst_lat;
+    reg                wr_protocol_error;
     reg                wr_wlast_lat;  // [FIX-WLAST] latch WLAST khi pre-latch W
 
     // module-level decode wires (combinational, FIX-BLKSEQ: was blocking reg in seq block)
@@ -265,6 +272,12 @@ module ascon_axi_slave #(
     // Combinational mux: select bus data (case B) or latched data (case A)
     assign wr_exec_data = (S_AXI_WVALID && S_AXI_WREADY) ? S_AXI_WDATA : wr_data_lat;
     assign wr_exec_strb = (S_AXI_WVALID && S_AXI_WREADY) ? S_AXI_WSTRB : wr_strb_lat;
+    wire wr_expected_last = (wr_beat_cnt == wr_len_lat);
+    // AXI permits W to arrive before AW.  The slave keeps one pre-address
+    // single-beat payload and consumes it once the address is available.
+    wire wr_beat_from_latch = !S_AXI_WREADY && wr_wlast_lat;
+    wire wr_beat_fire = (S_AXI_WVALID && S_AXI_WREADY) || wr_beat_from_latch;
+    wire wr_beat_last = (S_AXI_WVALID && S_AXI_WREADY) ? S_AXI_WLAST : wr_wlast_lat;
 
     // =========================================================================
     // Read channel pipeline registers
@@ -276,6 +289,7 @@ module ascon_axi_slave #(
     reg [DATA_WIDTH-1:0] rd_data_lat;
     reg [7:0]            rd_len_lat;   // FIX-BUG1: burst length latch
     reg [7:0]            rd_beat_cnt;  // FIX-BUG1: beat counter
+    reg                  rd_protocol_error;
 
     // =========================================================================
     // Storage registers
@@ -291,7 +305,13 @@ module ascon_axi_slave #(
     reg [31:0] reg_key_0   [0:1], reg_key_1   [0:1], reg_key_2   [0:1], reg_key_3   [0:1];
     reg [31:0] reg_nonce_0 [0:1], reg_nonce_1 [0:1], reg_nonce_2 [0:1], reg_nonce_3 [0:1];
     reg [31:0] reg_ptext_0 [0:1], reg_ptext_1 [0:1];
+    reg [31:0] reg_ptext_2 [0:1], reg_ptext_3 [0:1];
     reg [31:0] reg_ctext_0 [0:1], reg_ctext_1 [0:1];
+    reg [31:0] reg_ctext_2 [0:1], reg_ctext_3 [0:1];
+    // CPU-direct decrypt is fail-closed: keep the candidate plaintext here
+    // until the final tag comparison completes.
+    reg [31:0] reg_plain_pending_0 [0:1], reg_plain_pending_1 [0:1];
+    reg [31:0] reg_plain_pending_2 [0:1], reg_plain_pending_3 [0:1];
     reg [31:0] reg_tag_0   [0:1], reg_tag_1   [0:1], reg_tag_2   [0:1], reg_tag_3   [0:1];
     reg [31:0] reg_ad_addr [0:1], reg_ad_len  [0:1];
     reg [31:0] reg_tag_in_0[0:1], reg_tag_in_1[0:1], reg_tag_in_2[0:1], reg_tag_in_3[0:1];
@@ -362,18 +382,23 @@ module ascon_axi_slave #(
                 ADDR_MODE:     reg_read_mux = {30'h0, reg_mode[reg_context_sel]};
                 ADDR_IRQ_EN:   reg_read_mux = {29'h0, reg_irq_en};
                 ADDR_DATA_LEN: reg_read_mux = {25'h0, reg_data_len[reg_context_sel]};   // FIX-BUG2
-                ADDR_KEY_0:    reg_read_mux = reg_key_0[reg_context_sel];
-                ADDR_KEY_1:    reg_read_mux = reg_key_1[reg_context_sel];
-                ADDR_KEY_2:    reg_read_mux = reg_key_2[reg_context_sel];
-                ADDR_KEY_3:    reg_read_mux = reg_key_3[reg_context_sel];
+                // Production software can provision a key but cannot recover it.
+                ADDR_KEY_0,
+                ADDR_KEY_1,
+                ADDR_KEY_2,
+                ADDR_KEY_3:    reg_read_mux = 32'h0;
                 ADDR_NONCE_0:  reg_read_mux = reg_nonce_0[reg_context_sel];
                 ADDR_NONCE_1:  reg_read_mux = reg_nonce_1[reg_context_sel];
                 ADDR_NONCE_2:  reg_read_mux = reg_nonce_2[reg_context_sel];
                 ADDR_NONCE_3:  reg_read_mux = reg_nonce_3[reg_context_sel];
                 ADDR_PTEXT_0:  reg_read_mux = reg_ptext_0[reg_context_sel];
                 ADDR_PTEXT_1:  reg_read_mux = reg_ptext_1[reg_context_sel];
+                ADDR_PTEXT_2:  reg_read_mux = reg_ptext_2[reg_context_sel];
+                ADDR_PTEXT_3:  reg_read_mux = reg_ptext_3[reg_context_sel];
                 ADDR_CTEXT_0:  reg_read_mux = reg_ctext_0[reg_context_sel];
                 ADDR_CTEXT_1:  reg_read_mux = reg_ctext_1[reg_context_sel];
+                ADDR_CTEXT_2:  reg_read_mux = reg_ctext_2[reg_context_sel];
+                ADDR_CTEXT_3:  reg_read_mux = reg_ctext_3[reg_context_sel];
                 ADDR_TAG_0:    reg_read_mux = reg_tag_0[reg_context_sel];
                 ADDR_TAG_1:    reg_read_mux = reg_tag_1[reg_context_sel];
                 ADDR_TAG_2:    reg_read_mux = reg_tag_2[reg_context_sel];
@@ -431,8 +456,10 @@ module ascon_axi_slave #(
             wr_id_lat     <= {ID_WIDTH{1'b0}};
             wr_data_lat   <= 32'h0;
             wr_strb_lat   <= 4'h0;
-            // wr_len_lat removed
-            // wr_beat_cnt removed
+            wr_len_lat    <= 8'h0;
+            wr_beat_cnt   <= 8'h0;
+            wr_burst_lat  <= 2'b01;
+            wr_protocol_error <= 1'b0;
             wr_wlast_lat  <= 1'b0;
             // Storage registers
             reg_context_sel <= 1'b0;
@@ -451,8 +478,12 @@ module ascon_axi_slave #(
             reg_nonce_3[0]   <= 32'h0; reg_nonce_3[1]   <= 32'h0;
             reg_ptext_0[0]   <= 32'h0; reg_ptext_0[1]   <= 32'h0;
             reg_ptext_1[0]   <= 32'h0; reg_ptext_1[1]   <= 32'h0;
+            reg_ptext_2[0]   <= 32'h0; reg_ptext_2[1]   <= 32'h0;
+            reg_ptext_3[0]   <= 32'h0; reg_ptext_3[1]   <= 32'h0;
             reg_ctext_0[0]   <= 32'h0; reg_ctext_0[1]   <= 32'h0;
             reg_ctext_1[0]   <= 32'h0; reg_ctext_1[1]   <= 32'h0;
+            reg_ctext_2[0]   <= 32'h0; reg_ctext_2[1]   <= 32'h0;
+            reg_ctext_3[0]   <= 32'h0; reg_ctext_3[1]   <= 32'h0;
             reg_tag_0[0]     <= 32'h0; reg_tag_0[1]     <= 32'h0;
             reg_tag_1[0]     <= 32'h0; reg_tag_1[1]     <= 32'h0;
             reg_tag_2[0]     <= 32'h0; reg_tag_2[1]     <= 32'h0;
@@ -512,8 +543,17 @@ module ascon_axi_slave #(
                     if (S_AXI_AWVALID && S_AXI_AWREADY) begin
                         wr_addr_lat   <= S_AXI_AWADDR[11:0];
                         wr_id_lat     <= S_AXI_AWID;
+                        wr_len_lat    <= S_AXI_AWLEN;
+                        wr_beat_cnt   <= 8'h0;
+                        wr_burst_lat  <= S_AXI_AWBURST;
+                        wr_protocol_error <= (S_AXI_AWADDR[1:0] != 2'b00) ||
+                                             (S_AXI_AWSIZE != 3'b010) ||
+                                             ((S_AXI_AWBURST != 2'b01) && (S_AXI_AWBURST != 2'b00));
                         S_AXI_AWREADY <= 1'b0;
-                        S_AXI_WREADY  <= 1'b1;   // [FIX-INCR-BURST] mở sẵn WREADY để nhận burst
+                        // Do not discard a legal single W beat accepted before
+                        // AW.  Otherwise open W for the addressed transfer.
+                        if (!(S_AXI_WVALID && S_AXI_WREADY) && !wr_wlast_lat)
+                            S_AXI_WREADY <= 1'b1;
                         wr_state      <= WR_DATA;
                     end
                 end
@@ -524,9 +564,11 @@ module ascon_axi_slave #(
                 // Chỉ chuyển sang WR_RESP khi WLAST=1 (beat cuối của burst).
                 // Pre-latch path (WREADY=0, wr_wlast_lat=1): đường A như cũ.
                 WR_DATA: begin
-                    if (S_AXI_WVALID && S_AXI_WREADY) begin
+                    if (wr_beat_fire) begin
 
-                        // 1. Ghi dữ liệu vào Register tại địa chỉ hiện tại
+                        // Decode only AXI-legal beats.  A malformed transfer
+                        // still drains through WLAST and receives SLVERR.
+                        if (!wr_protocol_error && (wr_beat_last == wr_expected_last)) begin
                         case (wr_addr_lat)
                             ADDR_CTRL: begin
 `ifdef DEBUG_ASCON_REG_TRACE
@@ -551,6 +593,8 @@ module ascon_axi_slave #(
                                         reg_nonce_3[0] <= 32'h0; reg_nonce_3[1] <= 32'h0;
                                         reg_ptext_0[0] <= 32'h0; reg_ptext_0[1] <= 32'h0;
                                         reg_ptext_1[0] <= 32'h0; reg_ptext_1[1] <= 32'h0;
+                                        reg_ptext_2[0] <= 32'h0; reg_ptext_2[1] <= 32'h0;
+                                        reg_ptext_3[0] <= 32'h0; reg_ptext_3[1] <= 32'h0;
                                         reg_ad_data_0[0] <= 32'h0; reg_ad_data_0[1] <= 32'h0;
                                         reg_ad_data_1[0] <= 32'h0; reg_ad_data_1[1] <= 32'h0;
                                         reg_ad_data_2[0] <= 32'h0; reg_ad_data_2[1] <= 32'h0;
@@ -563,13 +607,26 @@ module ascon_axi_slave #(
                                         reg_ad_len[0]  <= 32'h0; reg_ad_len[1]  <= 32'h0;
                                         reg_ctext_0[0] <= 32'h0; reg_ctext_0[1] <= 32'h0;
                                         reg_ctext_1[0] <= 32'h0; reg_ctext_1[1] <= 32'h0;
+                                        reg_ctext_2[0] <= 32'h0; reg_ctext_2[1] <= 32'h0;
+                                        reg_ctext_3[0] <= 32'h0; reg_ctext_3[1] <= 32'h0;
+                                        // Candidate decrypt output must disappear in the
+                                        // same architectural boundary as all other secrets.
+                                        reg_plain_pending_0[0] <= 32'h0; reg_plain_pending_0[1] <= 32'h0;
+                                        reg_plain_pending_1[0] <= 32'h0; reg_plain_pending_1[1] <= 32'h0;
+                                        reg_plain_pending_2[0] <= 32'h0; reg_plain_pending_2[1] <= 32'h0;
+                                        reg_plain_pending_3[0] <= 32'h0; reg_plain_pending_3[1] <= 32'h0;
                                         reg_tag_0[0]   <= 32'h0; reg_tag_0[1]   <= 32'h0;
                                         reg_tag_1[0]   <= 32'h0; reg_tag_1[1]   <= 32'h0;
                                         reg_tag_2[0]   <= 32'h0; reg_tag_2[1]   <= 32'h0;
                                         reg_tag_3[0]   <= 32'h0; reg_tag_3[1]   <= 32'h0;
                                         reg_mode[0]    <= 2'h0; reg_mode[1]    <= 2'h0;
                                         reg_data_len[0] <= 7'd8; reg_data_len[1] <= 7'd8;
+                                        // ZEROIZE is an abort boundary: no in-flight core
+                                        // or DMA state may continue using the cleared bank.
                                         core_soft_rst <= 1'b1;
+                                        dma_soft_rst  <= 1'b1;
+                                        reg_dma_en <= 1'b0;
+                                        reg_context_active <= 1'b0;
                                     end
                                     if (wr_exec_data[0]) begin
                                         // Sử dụng trực tiếp bit 2 của dữ liệu đang ghi để quyết định start core hay dma
@@ -586,7 +643,9 @@ module ascon_axi_slave #(
                                     reg_dma_en <= wr_exec_data[2];
                                 end
                             end
-                            ADDR_MODE:     if (wr_exec_strb[0]) reg_mode[reg_context_sel]     <= wr_exec_data[1:0];
+                            // Keep the existing SoC register offset and direction bit,
+                            // but expose exactly one AEAD variant to software.
+                            ADDR_MODE:     if (wr_exec_strb[0]) reg_mode[reg_context_sel]     <= {wr_exec_data[1], 1'b0};
                             ADDR_CONTEXT_SEL: if (wr_exec_strb[0]) reg_context_sel <= wr_exec_data[0];
                             ADDR_IRQ_EN:   if (wr_exec_strb[0]) reg_irq_en   <= wr_exec_data[2:0];
                             ADDR_DATA_LEN: if (wr_exec_strb[0]) reg_data_len[reg_context_sel] <= wr_exec_data[6:0];
@@ -602,6 +661,8 @@ module ascon_axi_slave #(
                             // Plaintext
                             ADDR_PTEXT_0:  reg_ptext_0[reg_context_sel] <= apply_strb(reg_ptext_0[reg_context_sel], wr_exec_data, wr_exec_strb);
                             ADDR_PTEXT_1:  reg_ptext_1[reg_context_sel] <= apply_strb(reg_ptext_1[reg_context_sel], wr_exec_data, wr_exec_strb);
+                            ADDR_PTEXT_2:  reg_ptext_2[reg_context_sel] <= apply_strb(reg_ptext_2[reg_context_sel], wr_exec_data, wr_exec_strb);
+                            ADDR_PTEXT_3:  reg_ptext_3[reg_context_sel] <= apply_strb(reg_ptext_3[reg_context_sel], wr_exec_data, wr_exec_strb);
                             // Ciphertext registers remain read‑only
                             // DMA channel 0 registers
                             ADDR_DMA_SRC:  reg_dma_src <= apply_strb(reg_dma_src, wr_exec_data, wr_exec_strb);
@@ -639,12 +700,13 @@ module ascon_axi_slave #(
                             end
                             default: ;
                         endcase
+                        end
 
                         // 2. Xử lý AXI Burst
-                        if (S_AXI_WLAST) begin
+                        if (wr_beat_last) begin
                             // Beat cuối: phát response
                             S_AXI_BID    <= wr_id_lat;
-                            S_AXI_BRESP  <= 2'b00;
+                            S_AXI_BRESP  <= (wr_protocol_error || !wr_expected_last) ? 2'b10 : 2'b00;
                             S_AXI_BVALID <= 1'b1;
                             S_AXI_WREADY <= 1'b0;
                             wr_state     <= WR_RESP;
@@ -653,17 +715,15 @@ module ascon_axi_slave #(
                             // WHY: CPU memcpy phát INCR burst liên tiếp để nạp Key[127:0]
                             //      (4 word × 4 byte = 16 byte). Không tăng địa chỉ →
                             //      tất cả 4 beat đều ghi vào KEY_0, bỏ mất KEY_1/2/3.
-                            wr_addr_lat  <= wr_addr_lat + 12'h4;
+                            if (wr_burst_lat == 2'b01)
+                                wr_addr_lat <= wr_addr_lat + 12'h4;
+                            wr_beat_cnt <= wr_beat_cnt + 8'h1;
+                            if (wr_expected_last)
+                                wr_protocol_error <= 1'b1;
                             S_AXI_WREADY <= 1'b1;
                             wr_state     <= WR_DATA;
                         end
 
-                    end else if (!S_AXI_WREADY && wr_wlast_lat) begin
-                        // Pre-latch path (case A): W đã latch tại WR_IDLE với WLAST=1
-                        S_AXI_BID    <= wr_id_lat;
-                        S_AXI_BRESP  <= 2'b00;
-                        S_AXI_BVALID <= 1'b1;
-                        wr_state     <= WR_RESP;
                     end
                 end
 
@@ -713,6 +773,12 @@ module ascon_axi_slave #(
             reg_dma_err_addr   <= 32'h0; // v2.5
             reg_ctext_0[0] <= 32'h0; reg_ctext_0[1] <= 32'h0;
             reg_ctext_1[0] <= 32'h0; reg_ctext_1[1] <= 32'h0;
+            reg_ctext_2[0] <= 32'h0; reg_ctext_2[1] <= 32'h0;
+            reg_ctext_3[0] <= 32'h0; reg_ctext_3[1] <= 32'h0;
+            reg_plain_pending_0[0] <= 32'h0; reg_plain_pending_0[1] <= 32'h0;
+            reg_plain_pending_1[0] <= 32'h0; reg_plain_pending_1[1] <= 32'h0;
+            reg_plain_pending_2[0] <= 32'h0; reg_plain_pending_2[1] <= 32'h0;
+            reg_plain_pending_3[0] <= 32'h0; reg_plain_pending_3[1] <= 32'h0;
             reg_tag_0[0]   <= 32'h0; reg_tag_0[1]   <= 32'h0;
             reg_tag_1[0]   <= 32'h0; reg_tag_1[1]   <= 32'h0;
             reg_tag_2[0]   <= 32'h0; reg_tag_2[1]   <= 32'h0;
@@ -729,11 +795,25 @@ module ascon_axi_slave #(
                 status_rd_error    <= 1'b0;  // v2.5
                 status_wr_error    <= 1'b0;  // v2.5
                 status_fifo_ov     <= 1'b0;  // v2.5
+                reg_plain_pending_0[0] <= 32'h0; reg_plain_pending_0[1] <= 32'h0;
+                reg_plain_pending_1[0] <= 32'h0; reg_plain_pending_1[1] <= 32'h0;
+                reg_plain_pending_2[0] <= 32'h0; reg_plain_pending_2[1] <= 32'h0;
+                reg_plain_pending_3[0] <= 32'h0; reg_plain_pending_3[1] <= 32'h0;
             end else begin
-                // Latch dữ liệu CT/Tag
+                // Encryption can expose ciphertext immediately.  Candidate
+                // plaintext is kept private until core_done/tag_match.
                 if (core_data_out_valid) begin
-                    reg_ctext_0[core_context_sel] <= core_data_out[127:96];
-                    reg_ctext_1[core_context_sel] <= core_data_out[95:64];
+                    if (reg_mode[core_context_sel][1]) begin
+                        reg_plain_pending_0[core_context_sel] <= core_data_out[127:96];
+                        reg_plain_pending_1[core_context_sel] <= core_data_out[95:64];
+                        reg_plain_pending_2[core_context_sel] <= core_data_out[63:32];
+                        reg_plain_pending_3[core_context_sel] <= core_data_out[31:0];
+                    end else begin
+                        reg_ctext_0[core_context_sel] <= core_data_out[127:96];
+                        reg_ctext_1[core_context_sel] <= core_data_out[95:64];
+                        reg_ctext_2[core_context_sel] <= core_data_out[63:32];
+                        reg_ctext_3[core_context_sel] <= core_data_out[31:0];
+                    end
                 end
                 if (core_tag_valid) begin
                     reg_tag_0[core_context_sel] <= core_tag_out[127:96];
@@ -749,6 +829,23 @@ module ascon_axi_slave #(
                 // TAG_MISMATCH (decrypt mode only)
                 if (core_done && reg_mode[core_context_sel][1] && !core_tag_match)
                     status_tag_mismatch <= 1'b1;
+                if (core_done && reg_mode[core_context_sel][1]) begin
+                    if (core_tag_match) begin
+                        reg_ctext_0[core_context_sel] <= reg_plain_pending_0[core_context_sel];
+                        reg_ctext_1[core_context_sel] <= reg_plain_pending_1[core_context_sel];
+                        reg_ctext_2[core_context_sel] <= reg_plain_pending_2[core_context_sel];
+                        reg_ctext_3[core_context_sel] <= reg_plain_pending_3[core_context_sel];
+                    end else begin
+                        reg_ctext_0[core_context_sel] <= 32'h0;
+                        reg_ctext_1[core_context_sel] <= 32'h0;
+                        reg_ctext_2[core_context_sel] <= 32'h0;
+                        reg_ctext_3[core_context_sel] <= 32'h0;
+                    end
+                    reg_plain_pending_0[core_context_sel] <= 32'h0;
+                    reg_plain_pending_1[core_context_sel] <= 32'h0;
+                    reg_plain_pending_2[core_context_sel] <= 32'h0;
+                    reg_plain_pending_3[core_context_sel] <= 32'h0;
+                end
                 // v2.5: Watchdog timeout sticky
                 if (wdt_timeout_i)
                     status_timeout <= 1'b1;
@@ -786,6 +883,7 @@ module ascon_axi_slave #(
             rd_data_lat   <= {DATA_WIDTH{1'b0}};
             rd_len_lat    <= 8'h0;
             rd_beat_cnt   <= 8'h0;
+            rd_protocol_error <= 1'b0;
         end else begin
             case (rd_state)
                 RD_IDLE: begin
@@ -795,6 +893,9 @@ module ascon_axi_slave #(
                         rd_data_lat   <= reg_read_mux(S_AXI_ARADDR[11:0]);
                         rd_len_lat    <= S_AXI_ARLEN;   // FIX-BUG1
                         rd_beat_cnt   <= 8'h0;
+                        rd_protocol_error <= (S_AXI_ARADDR[1:0] != 2'b00) ||
+                                             (S_AXI_ARSIZE != 3'b010) ||
+                                             ((S_AXI_ARBURST != 2'b01) && (S_AXI_ARBURST != 2'b00));
                         S_AXI_ARREADY <= 1'b0;
                         rd_state      <= RD_VALID;
                     end
@@ -803,8 +904,8 @@ module ascon_axi_slave #(
                 RD_VALID: begin
                     if (!S_AXI_RVALID) begin
                         S_AXI_RVALID <= 1'b1;
-                        S_AXI_RDATA  <= rd_data_lat;
-                        S_AXI_RRESP  <= 2'b00;
+                        S_AXI_RDATA  <= rd_protocol_error ? 32'h0 : rd_data_lat;
+                        S_AXI_RRESP  <= rd_protocol_error ? 2'b10 : 2'b00;
                         S_AXI_RID    <= rd_id_lat;
                         // FIX-BUG1: set RLAST=1 when this is the last beat
                         S_AXI_RLAST  <= (rd_beat_cnt == rd_len_lat) ? 1'b1 : 1'b0;
@@ -843,13 +944,15 @@ module ascon_axi_slave #(
     // =========================================================================
     assign core_key      = {reg_key_0[core_context_sel],   reg_key_1[core_context_sel],   reg_key_2[core_context_sel],   reg_key_3[core_context_sel]};
     assign core_nonce    = {reg_nonce_0[core_context_sel], reg_nonce_1[core_context_sel], reg_nonce_2[core_context_sel], reg_nonce_3[core_context_sel]};
-    assign core_data_in  = {reg_ptext_0[core_context_sel], reg_ptext_1[core_context_sel], 64'h0};
+    assign core_data_in  = {reg_ptext_0[core_context_sel], reg_ptext_1[core_context_sel],
+                            reg_ptext_2[core_context_sel], reg_ptext_3[core_context_sel]};
     assign core_data_len = reg_data_len[core_context_sel];   // FIX-BUG2: từ register, không hardcode
-    // FIX-MODE-OVERLAP: tách 2 chức năng ra 2 bit riêng biệt
-    //   reg_mode[0] → core_mode[0]: chọn ASCON variant (128=0 / 128a=1)
-    //   reg_mode[1] → core_enc_dec: chọn hướng         (Encrypt=0 / Decrypt=1)
+    // The software-visible MODE register exposes one canonical profile only:
+    // NIST Ascon-AEAD128. Bit 1 selects direction, not an internal core mode.
+    // Passing reg_mode[1] through here would select the core's hash IV on
+    // decrypt (MODE=2), so keep the internal variant fixed at AEAD128.
     assign core_enc_dec  = reg_mode[core_context_sel][1];   // bit[1] = direction
-    assign core_mode     = reg_mode[core_context_sel];      // bit[0] = variant (dùng bởi CORE nội bộ)
+    assign core_mode     = 2'b00;
 
     // =========================================================================
     // Output wires to ascon_dma (channel 0)

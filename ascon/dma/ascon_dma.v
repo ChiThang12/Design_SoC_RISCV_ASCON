@@ -3,11 +3,11 @@
 // ============================================================================
 // Module  : ascon_dma
 // Project : ASCON Crypto Accelerator IP
-// Version : 2.0  (v4.0 AD fetch phase: thêm AD DMA channel dùng chung AXI Master)
+// Version : 2.0  (v4.0 AD fetch phase: th??m AD DMA channel d??ng chung AXI Master)
 //
 // Description:
 //   ASCON-dedicated DMA engine. Orchestrates the full data movement pipeline:
-//     DDR → (AXI4 read) → RD FIFO → ascon_CORE → WR FIFO → (AXI4 write) → DDR
+//     DDR ??? (AXI4 read) ??? RD FIFO ??? ascon_CORE ??? WR FIFO ??? (AXI4 write) ??? DDR
 //
 //   Register map (offset within ascon_axi_slave space, base 0x2000_0000):
 //     0x100  DMA_SRC_ADDR   R/W  Source address (plaintext in DDR)
@@ -20,18 +20,18 @@
 //     0x118  DMA_ERR_ADDR   RO   Address that caused AXI error (debug)
 //
 //   Register values are driven from ascon_reg_bank via the control interface.
-//   This module has NO internal AXI slave — all registers live in ascon_reg_bank.
+//   This module has NO internal AXI slave ??? all registers live in ascon_reg_bank.
 //
 // Hierarchy:
 //   ascon_dma
-//   ├── dma_ctrl_fsm         — top control FSM (sequences all phases)
-//   ├── dma_read_engine      — AXI4 master read (fetch plaintext)
-//   ├── dma_write_engine     — AXI4 master write (store ctext + tag)
-//   ├── sync_fifo (rd_fifo)  — 4 × 64-bit RD FIFO
-//   └── sync_fifo (wr_fifo)  — WR_FIFO_DEPTH × 32-bit WR FIFO
+//   ????????? dma_ctrl_fsm         ??? top control FSM (sequences all phases)
+//   ????????? dma_read_engine      ??? AXI4 master read (fetch plaintext)
+//   ????????? dma_write_engine     ??? AXI4 master write (store ctext + tag)
+//   ????????? sync_fifo (rd_fifo)  ??? 4 ?? 64-bit RD FIFO
+//   ????????? sync_fifo (wr_fifo)  ??? WR_FIFO_DEPTH ?? 32-bit WR FIFO
 //
 // External interfaces:
-//   Control   : from ascon_axi_slave (reg_bank) — src_addr, dst_addr, byte_len,
+//   Control   : from ascon_axi_slave (reg_bank) ??? src_addr, dst_addr, byte_len,
 //               dma_start, dma_soft_rst, burst_len, dma_busy, dma_done, dma_error
 //   Core      : to/from ascon_CORE
 //   AXI4 Full : M_AXI_* master interface (connects to crossbar / memory)
@@ -45,7 +45,7 @@
 // Firmware driver notes (DO NOT CHANGE without updating firmware):
 //   1. Write DMA_SRC_ADDR (0x100), DMA_DST_ADDR (0x104), DMA_BYTE_LEN (0x108)
 //      each separated by a STATUS read fence (AXI ordering)
-//   2. Write DMA_CTRL (0x10C) bit[0]=1 to START — this is SEPARATE from
+//   2. Write DMA_CTRL (0x10C) bit[0]=1 to START ??? this is SEPARATE from
 //      ASCON core CTRL at offset 0x000. Driver MUST write 0x10C, NOT 0x000.
 //   3. Poll DMA_STATUS (0x110) bit[1]=DONE or bit[4:5]=ERROR
 //      NOTE: CPU-side STATUS mirror is at 0x004 bits[3:2] (dma_done/dma_busy)
@@ -67,8 +67,9 @@ module ascon_dma #(
     parameter ADDR_WIDTH     = 32,
     parameter AXI_DATA_WIDTH = 64,   // AXI4 Master data bus width
     parameter AXI_ID_WIDTH   = 4,
-    parameter RD_FIFO_DEPTH  = 4,    // entries (64-bit each)
-    parameter WR_FIFO_DEPTH  = 512   // entries (32-bit each); supports coherent sweep up to 1KB payload
+    parameter RD_FIFO_DEPTH  = 512,  // entries (64-bit each); deep read-ahead for sustained pipeline
+    parameter WR_FIFO_DEPTH  = 1024, // entries (64-bit each); deep output buffering for sustained pipeline
+    parameter AUTH_STAGE_BEATS = 1024 // secure decrypt staging capacity in 64-bit beats
 ) (
     input  wire  clk,
     input  wire  rst_n,
@@ -81,7 +82,7 @@ module ascon_dma #(
     input  wire [31:0]            byte_len,      // DMA_BYTE_LEN (plaintext bytes)
     input  wire [7:0]             burst_len,     // DMA_BURST_LEN[7:0]
 
-    // ── AD parameters (v2.0) ────────────────────────────────────────────────
+    // ?????? AD parameters (v2.0) ????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????
     input  wire [ADDR_WIDTH-1:0]  ad_src_addr,   // AD_ADDR register: source of AD in memory
     input  wire [31:0]            ad_len,        // AD_LEN register: AD byte length (0=no AD)
     input  wire [ADDR_WIDTH-1:0]  atu_base,      // ATU physical base
@@ -91,6 +92,8 @@ module ascon_dma #(
 
     input  wire                   dma_start,     // from DMA_CTRL[0] pulse
     input  wire                   dma_soft_rst,  // from DMA_CTRL[1] pulse
+    input  wire                   decrypt,
+    input  wire                   core_tag_match,
 
     // Status outputs
     output wire                   dma_busy,
@@ -104,32 +107,38 @@ module ascon_dma #(
     output wire                   status_fifo_overflow,
     output wire [0:0]             context_id_active,
 
-    // DMA_ERR_ADDR (0x118) — address that caused AXI error
+    // DMA_ERR_ADDR (0x118) ??? address that caused AXI error
     output wire [ADDR_WIDTH-1:0]  dma_err_addr,
 
     // =========================================================================
-    // Interface to ascon_CORE — Payload (PT/CT)
+    // Interface to ascon_CORE ??? Payload (PT/CT)
     // =========================================================================
     output wire [31:0]            core_ptext_0,
     output wire [31:0]            core_ptext_1,
+    output wire [31:0]            core_ptext_2,
+    output wire [31:0]            core_ptext_3,
     output wire                   core_data_valid,
     input  wire                   core_data_ready,
     output wire                   core_start,
     output wire                   core_data_last,
+    output wire [6:0]             core_data_len,
     input  wire                   core_busy,
     input  wire                   core_done,
     input  wire                   core_data_out_valid,
     input  wire                   core_tag_valid,
 
-    // ── Interface to ascon_CORE — AD (v2.0) ──────────────────────────────────
+    // ?????? Interface to ascon_CORE ??? AD (v2.0) ??????????????????????????????????????????????????????????????????????????????????????????????????????
     output wire [127:0]           core_ad_in,    // AD block to core (upper 64-bit valid)
     output wire                   core_ad_valid, // AD block valid pulse
     output wire                   core_ad_last,  // last AD block flag
+    output wire [6:0]             core_ad_len,
     input  wire                   core_ad_ready, // CONTROLLER in S_AD_LOAD (gate AD pump)
 
     // Results from core
     input  wire [31:0]            core_ctext_0,
     input  wire [31:0]            core_ctext_1,
+    input  wire [31:0]            core_ctext_2,
+    input  wire [31:0]            core_ctext_3,
     input  wire [31:0]            core_tag_0,
     input  wire [31:0]            core_tag_1,
     input  wire [31:0]            core_tag_2,
@@ -204,10 +213,10 @@ module ascon_dma #(
     wire        rd_fifo_pop;
     wire        rd_fifo_empty;
 
-    wire [31:0] wr_fifo_din;
+    wire [63:0] wr_fifo_din;
     wire        wr_fifo_push;
     wire        wr_fifo_full;
-    wire [31:0] wr_fifo_dout;
+    wire [63:0] wr_fifo_dout;
     wire        wr_fifo_pop;
     wire        wr_fifo_empty;
     wire [$clog2(WR_FIFO_DEPTH):0] wr_fifo_count;
@@ -215,26 +224,29 @@ module ascon_dma #(
     // FWFT (combinational) outputs for zero-latency reads
     wire [63:0] rd_fifo_fwft_dout;
     wire        rd_fifo_fwft_valid;
-    wire [31:0] wr_fifo_fwft_dout;
+    wire [63:0] wr_fifo_fwft_dout;
     wire        wr_fifo_fwft_valid;
 
-    // Total write beats = (byte_len / 8) blocks + 2 TAG beats (128-bit tag = 4 words = 2 beats)
-    wire [28:0] total_wr_beats_w = byte_len[31:3] + 29'd2;
+    // Encrypt writes ciphertext plus tag.  Decrypt only releases payload after
+    // authentication and rounds a partial final beat up correctly.
+    wire [28:0] payload_wr_beats_w = (byte_len[28:0] + 29'd7) >> 3;
+    wire [28:0] total_wr_beats_w = decrypt ? payload_wr_beats_w :
+                                            payload_wr_beats_w + 29'd2;
 
-    // Read engine ↔ ctrl_fsm
+    // Read engine ??? ctrl_fsm
     wire        rd_start_w;
     wire        rd_busy_w;
     wire        rd_done_w;
     wire        rd_error_w;
     wire [ADDR_WIDTH-1:0] rd_err_addr_w;
 
-    // Write engine ↔ ctrl_fsm
+    // Write engine ??? ctrl_fsm
     wire        wr_busy_w;
     wire        wr_done_w;
     wire        wr_error_w;
     wire [ADDR_WIDTH-1:0] wr_err_addr_w;
 
-    // [FIX-RTL-1] dma_ctrl_fsm의 dma_error output을 캡처할 wire
+    // [FIX-RTL-1] dma_ctrl_fsm??? dma_error output??? ????????? wire
     wire        dma_error_fsm_w;   // FSM internal error flag
     wire [0:0]  context_id_active_w;
 
@@ -243,11 +255,16 @@ module ascon_dma #(
     wire [ADDR_WIDTH-1:0] dst_addr_atu;
     wire [ADDR_WIDTH-1:0] ad_src_addr_atu;
 
+    // dma_soft_rst is generated from a clocked top-level abort request.  Use
+    // it for all DMA sub-engines, not only FIFOs, so timeout/zeroize cannot
+    // leave an outstanding local FSM writing after the operation was aborted.
+    wire dma_rst_n = rst_n & ~dma_soft_rst;
+
     dma_err_latch #(
         .ADDR_WIDTH (ADDR_WIDTH)
     ) u_err_latch (
         .clk            (clk),
-        .rst_n          (rst_n),
+        .rst_n          (dma_rst_n),
         .rd_error       (rd_error_w),
         .rd_err_addr    (rd_err_addr_w),
         .wr_error       (wr_error_w),
@@ -289,7 +306,7 @@ module ascon_dma #(
         .SNOOP_DATA_WIDTH (128)
     ) u_snoop_arb (
         .clk            (clk),
-        .rst_n          (rst_n),
+        .rst_n          (dma_rst_n),
         .dma_soft_rst   (dma_soft_rst),
         .rd_req_valid   (rd_snoop_req_valid),
         .rd_req_cmd     (rd_snoop_req_cmd),
@@ -330,10 +347,10 @@ module ascon_dma #(
     // =========================================================================
     // Soft-reset: combined rst_n for FIFOs includes dma_soft_rst
     // =========================================================================
-    wire fifo_rst_n = rst_n & ~dma_soft_rst;
+    wire fifo_rst_n = dma_rst_n;
 
     // =========================================================================
-    // RD FIFO — 64-bit × 4 deep
+    // RD FIFO ??? 64-bit ?? 4 deep
     // =========================================================================
     sync_fifo #(
         .WIDTH (64),
@@ -353,10 +370,10 @@ module ascon_dma #(
     );
 
     // =========================================================================
-    // WR FIFO — 32-bit × 8 deep
+    // WR FIFO ??? 32-bit ?? 8 deep
     // =========================================================================
     sync_fifo #(
-        .WIDTH (32),
+        .WIDTH (64),
         .DEPTH (WR_FIFO_DEPTH)
     ) u_wr_fifo (
         .clk        (clk),
@@ -376,12 +393,15 @@ module ascon_dma #(
     // DMA Control FSM
     // =========================================================================
     dma_ctrl_fsm #(
-        .RD_FIFO_DEPTH       (RD_FIFO_DEPTH)
+        .RD_FIFO_DEPTH       (RD_FIFO_DEPTH),
+        .AUTH_STAGE_BEATS    (AUTH_STAGE_BEATS)
     ) u_ctrl_fsm (
         .clk                 (clk),
-        .rst_n               (rst_n),
+        .rst_n               (dma_rst_n),
         .dma_start           (dma_start),
         .dma_soft_rst        (dma_soft_rst),
+        .decrypt             (decrypt),
+        .core_tag_match      (core_tag_match),
         .byte_len            (byte_len),
         .burst_len           (burst_len),
         // AD parameters (v2.0)
@@ -407,25 +427,31 @@ module ascon_dma #(
         // RD FIFO (FWFT path)
         .rd_fifo_fwft_dout   (rd_fifo_fwft_dout),
         .rd_fifo_fwft_valid  (rd_fifo_fwft_valid),
-        // ascon_CORE — Payload
+        // ascon_CORE ??? Payload
         .core_ptext_0        (core_ptext_0),
         .core_ptext_1        (core_ptext_1),
+        .core_ptext_2        (core_ptext_2),
+        .core_ptext_3        (core_ptext_3),
         .core_data_valid     (core_data_valid),
         .core_data_ready     (core_data_ready),
         .core_start          (core_start),
         .core_data_last      (core_data_last),
+        .core_data_len       (core_data_len),
         .core_busy           (core_busy),
         .core_done           (core_done),
         .core_data_out_valid (core_data_out_valid),
         .core_tag_valid      (core_tag_valid),
-        // ascon_CORE — AD (v2.0)
+        // ascon_CORE ??? AD (v2.0)
         .core_ad_in          (core_ad_in),
         .core_ad_valid       (core_ad_valid),
         .core_ad_last        (core_ad_last),
+        .core_ad_len         (core_ad_len),
         .core_ad_ready       (core_ad_ready),
         // Results
         .core_ctext_0        (core_ctext_0),
         .core_ctext_1        (core_ctext_1),
+        .core_ctext_2        (core_ctext_2),
+        .core_ctext_3        (core_ctext_3),
         .core_tag_0          (core_tag_0),
         .core_tag_1          (core_tag_1),
         .core_tag_2          (core_tag_2),
@@ -460,8 +486,8 @@ module ascon_dma #(
         .SNOOP_DATA_WIDTH (128)
     ) u_rd_engine (
         .clk            (clk),
-        .rst_n          (rst_n),
-        // Control — src_addr muxed for AD vs payload (v2.0)
+        .rst_n          (dma_rst_n),
+        // Control ??? src_addr muxed for AD vs payload (v2.0)
         .src_addr       (rd_engine_src_addr),
         .burst_len      (rd_burst_len_w),     // [FIX-AD-BURST] per-phase ARLEN
         .dma_start      (dma_start),
@@ -512,7 +538,7 @@ module ascon_dma #(
         .WR_FIFO_DEPTH    (WR_FIFO_DEPTH)
     ) u_wr_engine (
         .clk            (clk),
-        .rst_n          (rst_n),
+        .rst_n          (dma_rst_n),
         .dst_addr       (dst_addr_atu),
         .dma_start      (dma_start),
         .total_wr_beats (total_wr_beats_w),
@@ -559,3 +585,6 @@ module ascon_dma #(
     );
 
 endmodule
+
+
+

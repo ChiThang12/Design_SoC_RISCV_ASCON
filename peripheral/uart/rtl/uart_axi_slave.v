@@ -97,7 +97,9 @@ module uart_axi_slave #(
     // IRQ
     input  wire        tx_empty_irq_in,  // từ datapath
     input  wire        rx_valid_irq_in,
-    output wire        irq_out
+    output wire        irq_out,
+    output wire        tx_irq_out,
+    output wire        rx_irq_out
 );
 
     // =========================================================================
@@ -110,7 +112,9 @@ module uart_axi_slave #(
     assign reg_baud_div  = baud_div_r;
     assign reg_rx_irq_en = rx_irq_en_r;
     assign reg_tx_irq_en = tx_irq_en_r;
-    assign irq_out       = (tx_irq_r & tx_irq_en_r) | (rx_irq_r & rx_irq_en_r);
+    assign tx_irq_out    = tx_irq_r & tx_irq_en_r;
+    assign rx_irq_out    = rx_irq_r & rx_irq_en_r;
+    assign irq_out       = tx_irq_out | rx_irq_out;
 
     // =========================================================================
     // Write FSM

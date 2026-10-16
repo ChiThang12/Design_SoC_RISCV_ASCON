@@ -28,11 +28,11 @@
 //   Slaves:  S0=IMEM, S1=DMEM, S2=ASCON, S3=SoC-Ctrl, S4=CLINT,
 //            S5=UART, S6=GPIO, S7=SPI*, S8=Timer/WDT, S9=PLIC,
 //            S10=OTP*, S11=DMA-Ctrl-Config
-//   (* = stub/tie-off, chưa có module thực)
+//   (S10 OTP is a stub; all other listed peripherals are instantiated.)
 //
 // IRQ routing:
-//   uart_irq    → plic irq_src[1] (tx) / [2] (rx)  [hợp nhất tại plic input]
-//   spi_irq     → plic irq_src[3]   (stub=0)
+//   uart_tx_irq → plic irq_src[1], uart_rx_irq → plic irq_src[2]
+//   spi_irq     → plic irq_src[3]
 //   gpio_irq    → plic irq_src[4]   (từ gpio_top)
 //   timer0_irq  → plic irq_src[5]   (từ timer_top)
 //   timer1_irq  → plic irq_src[6]   (từ timer_top)
@@ -41,7 +41,12 @@
 //   dma_irq     → plic irq_src[9]
 //   plic.meip   → cpu.external_irq
 //
-// Reset domains (từ clk_reset_ctrl):
+// Clock/reset domains (từ clk_reset_ctrl):
+//   FPGA_TARGET: clk_core = clk_periph = clk (single synchronous fabric).
+//   ASIC: clk_core/clk_periph may be ICG-derived clocks and require matching
+//   generated-clock constraints in the implementation flow.
+//
+// Reset domains:
 //   fabric_rst_n  → crossbar, ICache, DCache, ASCON, SRAM, CLINT, SoC-Ctrl
 //   cpu_rst_n     → cpu_rst = ~cpu_rst_n (active-high)
 //   periph_rst_n  → UART, PLIC, DMA, JTAG
@@ -89,6 +94,7 @@
 `include "cache_interface/dcache/dcache_snoop_arb_3to1.v"
 
 module soc_top #(
+    parameter ENABLE_CPU1 = 1,
     // ── AXI parameters ────────────────────────────────────────────────────
     parameter DATA_WIDTH    = 32,
     parameter ADDR_WIDTH    = 32,
@@ -96,7 +102,7 @@ module soc_top #(
 
     // ── Memory sizes ──────────────────────────────────────────────────────
     parameter IMEM_SIZE      = 8192,   // 8 KB
-    parameter DMEM_SIZE      = 8192,   // 8 KB
+    parameter DMEM_SIZE      = 65536,  // 64 KB
 
     parameter IMEM_INIT_FILE = "memory/program.hex",
 
@@ -113,8 +119,8 @@ module soc_top #(
     // ── Crossbar slave address map (S0–S11) ───────────────────────────────
     parameter [31:0] S0_BASE  = 32'h0000_0000,  // IMEM      8 KB
     parameter [31:0] S0_MASK  = 32'hFFFF_E000,
-    parameter [31:0] S1_BASE  = 32'h1000_0000,  // DMEM      8 KB (→64KB mở rộng)
-    parameter [31:0] S1_MASK  = 32'hFFFF_E000,
+    parameter [31:0] S1_BASE  = 32'h1000_0000,  // DMEM      64 KB
+    parameter [31:0] S1_MASK  = 32'hFFFF_0000,
     parameter [31:0] S2_BASE  = 32'h2000_0000,  // ASCON     4 KB
     parameter [31:0] S2_MASK  = 32'hFFFF_F000,
     parameter [31:0] S3_BASE  = 32'h3000_0000,  // SoC Ctrl  4 KB
@@ -392,7 +398,9 @@ wire external_irq;   // PLIC.meip → CPU (machine external interrupt)
 wire timer_irq;      // CLINT → CPU (machine timer interrupt)
 wire sw_irq;         // CLINT → CPU (machine software interrupt)
 wire ascon_irq;      // ASCON → PLIC source[8]
-wire uart_irq;       // UART  → PLIC source[1] (tx) & [2] (rx) — hợp nhất 1 wire
+wire uart_irq;
+wire uart_tx_irq;    // UART → PLIC source[1]
+wire uart_rx_irq;    // UART → PLIC source[2]
 wire dma_irq;        // DMA   → PLIC source[9]
 wire gpio_irq;       // GPIO  → PLIC source[4]
 wire timer0_irq;     // Timer0 → PLIC source[5]
@@ -1032,6 +1040,8 @@ otp_stub_slave #(
 // mà không dùng reset. Khi halted, CPU đóng băng pipeline nhưng giữ
 // nguyên PC và register state — debugger có thể inspect và tiếp tục.
 // ============================================================================
+wire cpu1_rst = cpu_rst | ~ENABLE_CPU1;
+
 riscv_cpu_core #(
     .HART_ID(32'd0)
 ) u_cpu (
@@ -1071,7 +1081,7 @@ riscv_cpu_core #(
     .HART_ID(32'd1)
 ) u_cpu1 (
     .clk             (clk_core),
-    .rst             (cpu_rst),
+    .rst             (cpu1_rst),
 
     .imem_addr       (cpu1_imem_addr),
     .imem_valid      (cpu1_imem_valid),
@@ -1589,9 +1599,9 @@ axi_width_converter_64to32 u_width_conv (
 // ============================================================================
 // SECTION 17: INSTANCE — axi4_crossbar_5m12s
 //
-// WHY 5 masters: M0 ICache (priority cao nhất), M1 DCache, M2 ASCON-DMA,
-// M3 DMA-Ctrl, M4 JTAG-DM (priority thấp nhất — chỉ active khi debug).
-// Fixed priority: M0 > M1 > M2 > M3 > M4. Không cut burst.
+// WHY 5 masters: M0 ICache, M1 DCache, M2 ASCON-DMA, M3 DMA-Ctrl, M4 JTAG-DM.
+// Each slave arbitrates round-robin after a completed transfer.  Bursts are
+// never cut, while a continuously requesting master cannot starve another.
 // ============================================================================
 axi4_crossbar_5m12s #(
     .DATA_WIDTH (DATA_WIDTH),
@@ -2093,6 +2103,8 @@ uart_top #(
     .uart_tx        (uart_tx),
     .uart_rx        (uart_rx),
     .irq_out        (uart_irq),
+    .tx_irq_out     (uart_tx_irq),
+    .rx_irq_out     (uart_rx_irq),
     .uart_active    (uart_active),
     .tx_dma_req     (uart_tx_dma_req),
     .rx_dma_req     (uart_rx_dma_req),
@@ -2107,19 +2119,17 @@ uart_top #(
 //
 // IRQ source assignment (từ SoC_Register_Map_5m12s.docx section 6a):
 //   [0]  = reserved (always 0)
-//   [1]  = UART_TX_IRQ  — uart_irq hợp nhất TX+RX vào 1 wire từ uart_top
-//   [2]  = UART_RX_IRQ  — dùng chung uart_irq (uart_top phát 1 wire OR)
-//   [3]  = SPI_IRQ      — stub 0
-//   [4]  = GPIO_IRQ     — stub 0
-//   [5]  = TIMER0_IRQ   — stub 0
-//   [6]  = TIMER1_IRQ   — stub 0
-//   [7]  = WDT_WARN_IRQ — stub 0
+//   [1]  = UART_TX_IRQ
+//   [2]  = UART_RX_IRQ
+//   [3]  = SPI_IRQ
+//   [4]  = GPIO_IRQ
+//   [5]  = TIMER0_IRQ
+//   [6]  = TIMER1_IRQ
+//   [7]  = WDT_WARN_IRQ
 //   [8]  = ASCON_IRQ    — từ ascon_ip_top
 //   [9]  = DMA_IRQ      — từ dma_ctrl
 //   [10..31] = reserved 0
 //
-// WHY uart_irq vào cả [1] và [2]: uart_top expose 1 wire irq_out (TX|RX).
-// Khi có gpio_top và uart_top riêng, tách ra 2 wire riêng biệt.
 // ============================================================================
 plic_top #(
     .NUM_SRC    (32),
@@ -2154,9 +2164,9 @@ plic_top #(
                       timer1_irq,    // [6]  Timer 1 timeout
                       timer0_irq,    // [5]  Timer 0 timeout
                       gpio_irq,      // [4]  GPIO edge/level
-                      1'b0,          // [3]  SPI (stub)
-                      uart_irq,      // [2]  UART RX (hợp nhất)
-                      uart_irq,      // [1]  UART TX (hợp nhất)
+                      spi_irq,       // [3]  SPI
+                      uart_rx_irq,   // [2]  UART RX
+                      uart_tx_irq,   // [1]  UART TX
                       1'b0}),        // [0]  reserved
     .meip           (external_irq)   // → CPU.external_irq
 );
@@ -2282,7 +2292,7 @@ endmodule
 //   ✅ ICache/DCache: dùng clk_core
 //   ✅ ASCON + width_conv: giống cũ, giữ nguyên
 //   ✅ Crossbar 5m12s: giữ nguyên 5M×12S
-//   ✅ UART: S5, clk_periph, periph_rst_n, irq→PLIC[1,2]
+//   ✅ UART: S5, clk_periph, periph_rst_n, TX/RX IRQ→PLIC[1,2]
 //   ✅ GPIO: S6, 32-bit, clk_periph, irq→PLIC[4]
 //   ✅ Timer/WDT: S8, clk_periph, timer0_irq→PLIC[5], timer1_irq→PLIC[6], wdt_irq→PLIC[7]
 //   ✅ PLIC: S9, tổng hợp tất cả IRQ, meip→CPU

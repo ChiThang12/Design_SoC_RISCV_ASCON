@@ -5,14 +5,11 @@
 // Arbitration + mux cho MỘT slave port — hỗ trợ 5 Master.
 //
 // Masters:
-//   M0 = ICache    (priority 0 — cao nhất)
-//   M1 = DCache    (priority 1)
-//   M2 = ASCON DMA (priority 2)
-//   M3 = DMA Ctrl  (priority 3)
-//   M4 = JTAG DM   (priority 4 — thấp nhất)
+//   M0 = ICache, M1 = DCache, M2 = ASCON DMA, M3 = DMA Ctrl, M4 = JTAG DM
 //
-// Quy tắc arbitration (Fixed Priority, no burst cut):
-//   - Grant cho master priority cao nhất đang request ở trạng thái IDLE.
+// Quy tắc arbitration (round-robin, no burst cut):
+//   - Grant quay vòng sau master vừa hoàn tất; mọi requester liên tục đều có
+//     progress hữu hạn, kể cả ASCON DMA khi CPU/cache đang tạo traffic.
 //   - Không cắt burst: giữ grant cho đến khi RLAST (read) hoặc B-handshake (write).
 //   - M4 (JTAG) chỉ được grant khi M0..M3 đều idle — đảm bảo debug không
 //     ảnh hưởng đến real-time pipeline.
@@ -277,7 +274,7 @@ module axi4_master_mux_5m #(
     localparam [2:0] TAG_M4 = 3'b100;
 
     // ========================================================================
-    // Read Arbitration FSM — Fixed Priority M0 > M1 > M2 > M3 > M4
+    // Read Arbitration FSM — Round-robin among M0..M4
     // No burst cut: hold grant until RLAST
     // ========================================================================
     localparam [2:0] RD_IDLE = 3'd0,
@@ -288,62 +285,66 @@ module axi4_master_mux_5m #(
                      RD_M4   = 3'd5;
 
     reg [2:0] rd_arb;
+    reg [2:0] rd_last;
 
     // Next-state combinational helper
     function [2:0] rd_next_winner;
+        input [2:0] last;
         input m0v, m1v, m2v, m3v, m4v;
         begin
-            if      (m0v) rd_next_winner = RD_M0;
-            else if (m1v) rd_next_winner = RD_M1;
-            else if (m2v) rd_next_winner = RD_M2;
-            else if (m3v) rd_next_winner = RD_M3;
-            else if (m4v) rd_next_winner = RD_M4;
-            else          rd_next_winner = RD_IDLE;
+            case (last)
+                RD_M0: if (m1v) rd_next_winner = RD_M1; else if (m2v) rd_next_winner = RD_M2;
+                       else if (m3v) rd_next_winner = RD_M3; else if (m4v) rd_next_winner = RD_M4;
+                       else if (m0v) rd_next_winner = RD_M0; else rd_next_winner = RD_IDLE;
+                RD_M1: if (m2v) rd_next_winner = RD_M2; else if (m3v) rd_next_winner = RD_M3;
+                       else if (m4v) rd_next_winner = RD_M4; else if (m0v) rd_next_winner = RD_M0;
+                       else if (m1v) rd_next_winner = RD_M1; else rd_next_winner = RD_IDLE;
+                RD_M2: if (m3v) rd_next_winner = RD_M3; else if (m4v) rd_next_winner = RD_M4;
+                       else if (m0v) rd_next_winner = RD_M0; else if (m1v) rd_next_winner = RD_M1;
+                       else if (m2v) rd_next_winner = RD_M2; else rd_next_winner = RD_IDLE;
+                RD_M3: if (m4v) rd_next_winner = RD_M4; else if (m0v) rd_next_winner = RD_M0;
+                       else if (m1v) rd_next_winner = RD_M1; else if (m2v) rd_next_winner = RD_M2;
+                       else if (m3v) rd_next_winner = RD_M3; else rd_next_winner = RD_IDLE;
+                default: if (m0v) rd_next_winner = RD_M0; else if (m1v) rd_next_winner = RD_M1;
+                         else if (m2v) rd_next_winner = RD_M2; else if (m3v) rd_next_winner = RD_M3;
+                         else if (m4v) rd_next_winner = RD_M4; else rd_next_winner = RD_IDLE;
+            endcase
         end
     endfunction
+
+    wire [2:0] rd_idle_winner = rd_next_winner(rd_last, m0_arvalid, m1_arvalid,
+                                                m2_arvalid, m3_arvalid, m4_arvalid);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rd_arb <= RD_IDLE;
+            rd_last <= RD_M4;
         end else begin
             case (rd_arb)
-                RD_IDLE: rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                   m2_arvalid, m3_arvalid, m4_arvalid);
-                RD_M0: if (s_rvalid && m0_rready && s_rlast)
-                           rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                    m2_arvalid, m3_arvalid, m4_arvalid);
-                RD_M1: if (s_rvalid && m1_rready && s_rlast)
-                           rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                    m2_arvalid, m3_arvalid, m4_arvalid);
-                RD_M2: if (s_rvalid && m2_rready && s_rlast)
-                           rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                    m2_arvalid, m3_arvalid, m4_arvalid);
-                RD_M3: if (s_rvalid && m3_rready && s_rlast)
-                           rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                    m2_arvalid, m3_arvalid, m4_arvalid);
-                RD_M4: if (s_rvalid && m4_rready && s_rlast)
-                           rd_arb <= rd_next_winner(m0_arvalid, m1_arvalid,
-                                                    m2_arvalid, m3_arvalid, m4_arvalid);
+                RD_IDLE: rd_arb <= rd_idle_winner;
+                RD_M0: if (s_rvalid && m0_rready && s_rlast) begin rd_last <= RD_M0; rd_arb <= rd_next_winner(RD_M0, m0_arvalid, m1_arvalid, m2_arvalid, m3_arvalid, m4_arvalid); end
+                RD_M1: if (s_rvalid && m1_rready && s_rlast) begin rd_last <= RD_M1; rd_arb <= rd_next_winner(RD_M1, m0_arvalid, m1_arvalid, m2_arvalid, m3_arvalid, m4_arvalid); end
+                RD_M2: if (s_rvalid && m2_rready && s_rlast) begin rd_last <= RD_M2; rd_arb <= rd_next_winner(RD_M2, m0_arvalid, m1_arvalid, m2_arvalid, m3_arvalid, m4_arvalid); end
+                RD_M3: if (s_rvalid && m3_rready && s_rlast) begin rd_last <= RD_M3; rd_arb <= rd_next_winner(RD_M3, m0_arvalid, m1_arvalid, m2_arvalid, m3_arvalid, m4_arvalid); end
+                RD_M4: if (s_rvalid && m4_rready && s_rlast) begin rd_last <= RD_M4; rd_arb <= rd_next_winner(RD_M4, m0_arvalid, m1_arvalid, m2_arvalid, m3_arvalid, m4_arvalid); end
                 default: rd_arb <= RD_IDLE;
             endcase
         end
     end
 
     wire rd_grant_m0 = (rd_arb == RD_M0) ||
-                       (rd_arb == RD_IDLE && m0_arvalid);
+                       (rd_arb == RD_IDLE && rd_idle_winner == RD_M0);
     wire rd_grant_m1 = (rd_arb == RD_M1) ||
-                       (rd_arb == RD_IDLE && !m0_arvalid && m1_arvalid);
+                       (rd_arb == RD_IDLE && rd_idle_winner == RD_M1);
     wire rd_grant_m2 = (rd_arb == RD_M2) ||
-                       (rd_arb == RD_IDLE && !m0_arvalid && !m1_arvalid && m2_arvalid);
+                       (rd_arb == RD_IDLE && rd_idle_winner == RD_M2);
     wire rd_grant_m3 = (rd_arb == RD_M3) ||
-                       (rd_arb == RD_IDLE && !m0_arvalid && !m1_arvalid &&
-                        !m2_arvalid && m3_arvalid);
+                       (rd_arb == RD_IDLE && rd_idle_winner == RD_M3);
     wire rd_grant_m4 = (rd_arb == RD_M4) ||
-                       (rd_arb == RD_IDLE && !m0_arvalid && !m1_arvalid &&
-                        !m2_arvalid && !m3_arvalid && m4_arvalid);
+                       (rd_arb == RD_IDLE && rd_idle_winner == RD_M4);
 
     // ========================================================================
-    // Write Arbitration FSM — Fixed Priority M0 > M1 > M2 > M3 > M4
+    // Write Arbitration FSM — Round-robin among M0..M4
     // No burst cut: hold grant until B-handshake
     // ========================================================================
     localparam [2:0] WR_IDLE = 3'd0,
@@ -354,18 +355,34 @@ module axi4_master_mux_5m #(
                      WR_M4   = 3'd5;
 
     reg [2:0] wr_arb;
+    reg [2:0] wr_last;
 
     function [2:0] wr_next_winner;
+        input [2:0] last;
         input m0v, m1v, m2v, m3v, m4v;
         begin
-            if      (m0v) wr_next_winner = WR_M0;
-            else if (m1v) wr_next_winner = WR_M1;
-            else if (m2v) wr_next_winner = WR_M2;
-            else if (m3v) wr_next_winner = WR_M3;
-            else if (m4v) wr_next_winner = WR_M4;
-            else          wr_next_winner = WR_IDLE;
+            case (last)
+                WR_M0: if (m1v) wr_next_winner = WR_M1; else if (m2v) wr_next_winner = WR_M2;
+                       else if (m3v) wr_next_winner = WR_M3; else if (m4v) wr_next_winner = WR_M4;
+                       else if (m0v) wr_next_winner = WR_M0; else wr_next_winner = WR_IDLE;
+                WR_M1: if (m2v) wr_next_winner = WR_M2; else if (m3v) wr_next_winner = WR_M3;
+                       else if (m4v) wr_next_winner = WR_M4; else if (m0v) wr_next_winner = WR_M0;
+                       else if (m1v) wr_next_winner = WR_M1; else wr_next_winner = WR_IDLE;
+                WR_M2: if (m3v) wr_next_winner = WR_M3; else if (m4v) wr_next_winner = WR_M4;
+                       else if (m0v) wr_next_winner = WR_M0; else if (m1v) wr_next_winner = WR_M1;
+                       else if (m2v) wr_next_winner = WR_M2; else wr_next_winner = WR_IDLE;
+                WR_M3: if (m4v) wr_next_winner = WR_M4; else if (m0v) wr_next_winner = WR_M0;
+                       else if (m1v) wr_next_winner = WR_M1; else if (m2v) wr_next_winner = WR_M2;
+                       else if (m3v) wr_next_winner = WR_M3; else wr_next_winner = WR_IDLE;
+                default: if (m0v) wr_next_winner = WR_M0; else if (m1v) wr_next_winner = WR_M1;
+                         else if (m2v) wr_next_winner = WR_M2; else if (m3v) wr_next_winner = WR_M3;
+                         else if (m4v) wr_next_winner = WR_M4; else wr_next_winner = WR_IDLE;
+            endcase
         end
     endfunction
+
+    wire [2:0] wr_idle_winner = wr_next_winner(wr_last, m0_awvalid, m1_awvalid,
+                                                m2_awvalid, m3_awvalid, m4_awvalid);
 
     // Helper: which master's bready to check
     wire cur_bready = (wr_arb == WR_M0) ? m0_bready :
@@ -376,42 +393,30 @@ module axi4_master_mux_5m #(
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             wr_arb <= WR_IDLE;
+            wr_last <= WR_M4;
         end else begin
             case (wr_arb)
-                WR_IDLE: wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                   m2_awvalid, m3_awvalid, m4_awvalid);
-                WR_M0: if (s_bvalid && m0_bready)
-                           wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                    m2_awvalid, m3_awvalid, m4_awvalid);
-                WR_M1: if (s_bvalid && m1_bready)
-                           wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                    m2_awvalid, m3_awvalid, m4_awvalid);
-                WR_M2: if (s_bvalid && m2_bready)
-                           wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                    m2_awvalid, m3_awvalid, m4_awvalid);
-                WR_M3: if (s_bvalid && m3_bready)
-                           wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                    m2_awvalid, m3_awvalid, m4_awvalid);
-                WR_M4: if (s_bvalid && m4_bready)
-                           wr_arb <= wr_next_winner(m0_awvalid, m1_awvalid,
-                                                    m2_awvalid, m3_awvalid, m4_awvalid);
+                WR_IDLE: wr_arb <= wr_idle_winner;
+                WR_M0: if (s_bvalid && m0_bready) begin wr_last <= WR_M0; wr_arb <= wr_next_winner(WR_M0, m0_awvalid, m1_awvalid, m2_awvalid, m3_awvalid, m4_awvalid); end
+                WR_M1: if (s_bvalid && m1_bready) begin wr_last <= WR_M1; wr_arb <= wr_next_winner(WR_M1, m0_awvalid, m1_awvalid, m2_awvalid, m3_awvalid, m4_awvalid); end
+                WR_M2: if (s_bvalid && m2_bready) begin wr_last <= WR_M2; wr_arb <= wr_next_winner(WR_M2, m0_awvalid, m1_awvalid, m2_awvalid, m3_awvalid, m4_awvalid); end
+                WR_M3: if (s_bvalid && m3_bready) begin wr_last <= WR_M3; wr_arb <= wr_next_winner(WR_M3, m0_awvalid, m1_awvalid, m2_awvalid, m3_awvalid, m4_awvalid); end
+                WR_M4: if (s_bvalid && m4_bready) begin wr_last <= WR_M4; wr_arb <= wr_next_winner(WR_M4, m0_awvalid, m1_awvalid, m2_awvalid, m3_awvalid, m4_awvalid); end
                 default: wr_arb <= WR_IDLE;
             endcase
         end
     end
 
     wire wr_grant_m0 = (wr_arb == WR_M0) ||
-                       (wr_arb == WR_IDLE && m0_awvalid);
+                       (wr_arb == WR_IDLE && wr_idle_winner == WR_M0);
     wire wr_grant_m1 = (wr_arb == WR_M1) ||
-                       (wr_arb == WR_IDLE && !m0_awvalid && m1_awvalid);
+                       (wr_arb == WR_IDLE && wr_idle_winner == WR_M1);
     wire wr_grant_m2 = (wr_arb == WR_M2) ||
-                       (wr_arb == WR_IDLE && !m0_awvalid && !m1_awvalid && m2_awvalid);
+                       (wr_arb == WR_IDLE && wr_idle_winner == WR_M2);
     wire wr_grant_m3 = (wr_arb == WR_M3) ||
-                       (wr_arb == WR_IDLE && !m0_awvalid && !m1_awvalid &&
-                        !m2_awvalid && m3_awvalid);
+                       (wr_arb == WR_IDLE && wr_idle_winner == WR_M3);
     wire wr_grant_m4 = (wr_arb == WR_M4) ||
-                       (wr_arb == WR_IDLE && !m0_awvalid && !m1_awvalid &&
-                        !m2_awvalid && !m3_awvalid && m4_awvalid);
+                       (wr_arb == WR_IDLE && wr_idle_winner == WR_M4);
 
     // ========================================================================
     // AR Channel Mux → Slave

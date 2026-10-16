@@ -6,7 +6,7 @@
 // ============================================================================
 
 `timescale 1ns/1ps
-`include "ascon_accelerator/interface/ascon_axi_slave.v"
+`include "ascon/interface/ascon_axi_slave.v"
 module tb_ascon_axi_slave;
 
     parameter ADDR_WIDTH = 32;
@@ -16,10 +16,11 @@ module tb_ascon_axi_slave;
     parameter [31:0] BASE = 32'h2000_0000;
 
     parameter [11:0]
-        O_CTRL=12'h000, O_STATUS=12'h004, O_MODE=12'h008,  O_IRQ_EN=12'h00C,
+        O_MODE=12'h000, O_STATUS=12'h004, O_CONTEXT_SEL=12'h008,
+        O_CTRL=12'h020, O_IRQ_EN=12'h00C,
         O_KEY_0=12'h010,O_KEY_1=12'h014,  O_KEY_2=12'h018, O_KEY_3=12'h01C,
-        O_NONCE_0=12'h020,O_NONCE_1=12'h024,O_NONCE_2=12'h028,O_NONCE_3=12'h02C,
-        O_PTEXT_0=12'h030,O_PTEXT_1=12'h034,
+        O_NONCE_0=12'h024,O_NONCE_1=12'h028,O_NONCE_2=12'h02C,O_NONCE_3=12'h030,
+        O_PTEXT_0=12'h034,O_PTEXT_1=12'h038,O_PTEXT_2=12'h068,O_PTEXT_3=12'h06C,
         O_CTEXT_0=12'h040,O_CTEXT_1=12'h044,
         O_TAG_0=12'h048,O_TAG_1=12'h04C,O_TAG_2=12'h050,O_TAG_3=12'h054,
         O_DMA_SRC=12'h100,O_DMA_DST=12'h104,O_DMA_LEN=12'h108;
@@ -32,13 +33,16 @@ module tb_ascon_axi_slave;
 
     // ── AXI master signals ────────────────────────────────────────────────────
     reg  [ID_WIDTH-1:0]     M_AWID;   reg  [ADDR_WIDTH-1:0]   M_AWADDR;
+    reg  [7:0]              M_AWLEN;  reg [2:0] M_AWSIZE; reg [1:0] M_AWBURST;
     reg  [2:0]              M_AWPROT; reg                     M_AWVALID;
     wire                    M_AWREADY;
     reg  [DATA_WIDTH-1:0]   M_WDATA;  reg  [DATA_WIDTH/8-1:0] M_WSTRB;
     reg                     M_WVALID; wire                    M_WREADY;
+    reg                     M_WLAST;
     wire [ID_WIDTH-1:0]     M_BID;    wire [1:0]              M_BRESP;
     wire                    M_BVALID; reg                     M_BREADY;
     reg  [ID_WIDTH-1:0]     M_ARID;   reg  [ADDR_WIDTH-1:0]   M_ARADDR;
+    reg  [7:0]              M_ARLEN;  reg [2:0] M_ARSIZE; reg [1:0] M_ARBURST;
     reg  [2:0]              M_ARPROT; reg                     M_ARVALID;
     wire                    M_ARREADY;
     wire [ID_WIDTH-1:0]     M_RID;    wire [DATA_WIDTH-1:0]   M_RDATA;
@@ -62,13 +66,13 @@ module tb_ascon_axi_slave;
     // ── DUT ───────────────────────────────────────────────────────────────────
     ascon_axi_slave #(.ADDR_WIDTH(ADDR_WIDTH),.DATA_WIDTH(DATA_WIDTH),.ID_WIDTH(ID_WIDTH)) dut (
         .clk(clk),.rst_n(rst_n),
-        .S_AXI_AWID(M_AWID),.S_AXI_AWADDR(M_AWADDR),.S_AXI_AWPROT(M_AWPROT),
+        .S_AXI_AWID(M_AWID),.S_AXI_AWADDR(M_AWADDR),.S_AXI_AWLEN(M_AWLEN),.S_AXI_AWSIZE(M_AWSIZE),.S_AXI_AWBURST(M_AWBURST),.S_AXI_AWPROT(M_AWPROT),
         .S_AXI_AWVALID(M_AWVALID),.S_AXI_AWREADY(M_AWREADY),
         .S_AXI_WDATA(M_WDATA),.S_AXI_WSTRB(M_WSTRB),
-        .S_AXI_WVALID(M_WVALID),.S_AXI_WREADY(M_WREADY),
+        .S_AXI_WLAST(M_WLAST),.S_AXI_WVALID(M_WVALID),.S_AXI_WREADY(M_WREADY),
         .S_AXI_BID(M_BID),.S_AXI_BRESP(M_BRESP),
         .S_AXI_BVALID(M_BVALID),.S_AXI_BREADY(M_BREADY),
-        .S_AXI_ARID(M_ARID),.S_AXI_ARADDR(M_ARADDR),.S_AXI_ARPROT(M_ARPROT),
+        .S_AXI_ARID(M_ARID),.S_AXI_ARADDR(M_ARADDR),.S_AXI_ARLEN(M_ARLEN),.S_AXI_ARSIZE(M_ARSIZE),.S_AXI_ARBURST(M_ARBURST),.S_AXI_ARPROT(M_ARPROT),
         .S_AXI_ARVALID(M_ARVALID),.S_AXI_ARREADY(M_ARREADY),
         .S_AXI_RID(M_RID),.S_AXI_RDATA(M_RDATA),.S_AXI_RRESP(M_RRESP),
         .S_AXI_RLAST(M_RLAST),.S_AXI_RVALID(M_RVALID),.S_AXI_RREADY(M_RREADY),
@@ -120,8 +124,8 @@ module tb_ascon_axi_slave;
         integer t;
         begin
             @(posedge clk); #1;
-            M_AWID=id; M_AWADDR=addr; M_AWPROT=0; M_AWVALID=1'b1;
-            M_WDATA=data; M_WSTRB=strb; M_WVALID=1'b1;
+            M_AWID=id; M_AWADDR=addr; M_AWLEN=0; M_AWSIZE=3'b010; M_AWBURST=2'b01; M_AWPROT=0; M_AWVALID=1'b1;
+            M_WDATA=data; M_WSTRB=strb; M_WLAST=1'b1; M_WVALID=1'b1;
             t=0; while(!M_AWREADY&&t<200) begin @(posedge clk);#1;t=t+1; end
             @(posedge clk);#1; M_AWVALID=1'b0;
             t=0; while(!M_WREADY&&t<200)  begin @(posedge clk);#1;t=t+1; end
@@ -152,6 +156,52 @@ module tb_ascon_axi_slave;
         end
     endtask
 
+    // Single-beat transaction with programmable AXI sidebands.  Used only by
+    // the protocol-negative tests so normal register tests stay readable.
+    reg [1:0] wr_resp_cap;
+    task axi_write_expect_resp;
+        input [ADDR_WIDTH-1:0] addr; input [DATA_WIDTH-1:0] data;
+        input [7:0] len; input [2:0] size; input [1:0] burst; input last;
+        integer t;
+        begin
+            @(posedge clk); #1;
+            M_AWID=4'hD; M_AWADDR=addr; M_AWLEN=len; M_AWSIZE=size;
+            M_AWBURST=burst; M_AWPROT=0; M_AWVALID=1'b1;
+            M_WDATA=data; M_WSTRB=4'hF; M_WLAST=last; M_WVALID=1'b1;
+            t=0; while(!M_AWREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_AWVALID=1'b0;
+            t=0; while(!M_WREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_WVALID=1'b0;
+            M_BREADY=1'b1;
+            t=0; while(!M_BVALID && t<200) begin @(posedge clk); #1; t=t+1; end
+            wr_resp_cap=M_BRESP;
+            @(posedge clk); #1; M_BREADY=1'b0;
+        end
+    endtask
+
+    // A declared single-beat write that supplies WLAST one beat late.  The
+    // slave must drain the extra beat and return SLVERR rather than deadlock.
+    task axi_write_late_wlast_expect_slverr;
+        integer t;
+        begin
+            @(posedge clk); #1;
+            M_AWID=4'hE; M_AWADDR=BASE|O_MODE; M_AWLEN=8'd0;
+            M_AWSIZE=3'b010; M_AWBURST=2'b01; M_AWPROT=0; M_AWVALID=1'b1;
+            t=0; while (!M_AWREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_AWVALID=1'b0;
+            M_WDATA=32'h1; M_WSTRB=4'hF; M_WLAST=1'b0; M_WVALID=1'b1;
+            t=0; while (!M_WREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_WVALID=1'b0;
+            M_WDATA=32'h2; M_WSTRB=4'hF; M_WLAST=1'b1; M_WVALID=1'b1;
+            t=0; while (!M_WREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_WVALID=1'b0;
+            M_BREADY=1'b1;
+            t=0; while (!M_BVALID && t<200) begin @(posedge clk); #1; t=t+1; end
+            wr_resp_cap=M_BRESP;
+            @(posedge clk); #1; M_BREADY=1'b0; M_WLAST=1'b1;
+        end
+    endtask
+
     // ── AXI Read task ─────────────────────────────────────────────────────────
     reg [DATA_WIDTH-1:0] rd_data_cap;
     reg [ID_WIDTH-1:0]   rd_id_cap;
@@ -162,7 +212,7 @@ module tb_ascon_axi_slave;
         integer t;
         begin
             @(posedge clk);#1;
-            M_ARID=id;M_ARADDR=addr;M_ARPROT=0;M_ARVALID=1'b1;
+            M_ARID=id;M_ARADDR=addr;M_ARLEN=0;M_ARSIZE=3'b010;M_ARBURST=2'b01;M_ARPROT=0;M_ARVALID=1'b1;
             t=0; while(!M_ARREADY&&t<200) begin @(posedge clk);#1;t=t+1; end
             @(posedge clk);#1; M_ARVALID=1'b0;
             if(rready_delay>0) begin M_RREADY=1'b0; repeat(rready_delay) @(posedge clk);#1; end
@@ -173,12 +223,28 @@ module tb_ascon_axi_slave;
         end
     endtask
 
+    task axi_read_expect_resp;
+        input [ADDR_WIDTH-1:0] addr; input [2:0] size; input [1:0] burst;
+        integer t;
+        begin
+            @(posedge clk); #1;
+            M_ARID=4'hE; M_ARADDR=addr; M_ARLEN=0; M_ARSIZE=size;
+            M_ARBURST=burst; M_ARPROT=0; M_ARVALID=1'b1;
+            t=0; while(!M_ARREADY && t<200) begin @(posedge clk); #1; t=t+1; end
+            @(posedge clk); #1; M_ARVALID=1'b0;
+            M_RREADY=1'b1;
+            t=0; while(!M_RVALID && t<200) begin @(posedge clk); #1; t=t+1; end
+            rd_data_cap=M_RDATA; rd_resp_cap=M_RRESP;
+            @(posedge clk); #1; M_RREADY=1'b0;
+        end
+    endtask
+
     // ── Reset task ────────────────────────────────────────────────────────────
     task apply_reset; begin
         rst_n=1'b0;
-        M_AWVALID=0;M_AWID=0;M_AWADDR=0;M_AWPROT=0;
-        M_WVALID=0;M_WDATA=0;M_WSTRB=4'hF;M_BREADY=0;
-        M_ARVALID=0;M_ARID=0;M_ARADDR=0;M_ARPROT=0;M_RREADY=0;
+        M_AWVALID=0;M_AWID=0;M_AWADDR=0;M_AWLEN=0;M_AWSIZE=3'b010;M_AWBURST=2'b01;M_AWPROT=0;
+        M_WVALID=0;M_WLAST=1;M_WDATA=0;M_WSTRB=4'hF;M_BREADY=0;
+        M_ARVALID=0;M_ARID=0;M_ARADDR=0;M_ARLEN=0;M_ARSIZE=3'b010;M_ARBURST=2'b01;M_ARPROT=0;M_RREADY=0;
         core_busy=0;core_done=0;core_data_out_valid=0;
         core_data_out=0;core_tag_out=0;core_tag_valid=0;
         dma_busy=0;dma_done=0;dma_error=0;
@@ -235,9 +301,9 @@ module tb_ascon_axi_slave;
         check("TC2",dma_src_addr===32'hDEAD_0000,"dma_src_addr wire");
         check("TC2",dma_dst_addr===32'hCAFE_0000,"dma_dst_addr wire");
         check("TC2",dma_length===32'h10,"dma_length wire");
-        axi_write(BASE|O_MODE,32'h1,4'hF,4'h1,0); wait_cycles(1);
+        axi_write(BASE|O_MODE,32'h2,4'hF,4'h1,0); wait_cycles(1);
         check("TC2",core_enc_dec===1'b1,"core_enc_dec=1");
-        check("TC2",core_mode_out===2'b01,"core_mode wire");
+        check("TC2",core_mode_out===2'b00,"core_mode remains fixed at canonical AEAD128 profile");
 
         // ── TC3 : WO registers ────────────────────────────────────────────────
         $display("\n[TC3] WO registers return 0 on read; wires carry actual values");
@@ -257,9 +323,9 @@ module tb_ascon_axi_slave;
         axi_read(BASE|O_KEY_1,4'h1,0);   check("TC3",rd_data_cap===32'h0,"KEY_1 read=0 (WO)");
         axi_read(BASE|O_KEY_2,4'h1,0);   check("TC3",rd_data_cap===32'h0,"KEY_2 read=0 (WO)");
         axi_read(BASE|O_KEY_3,4'h1,0);   check("TC3",rd_data_cap===32'h0,"KEY_3 read=0 (WO)");
-        axi_read(BASE|O_NONCE_0,4'h1,0); check("TC3",rd_data_cap===32'h0,"NONCE_0 read=0 (WO)");
-        axi_read(BASE|O_PTEXT_0,4'h1,0); check("TC3",rd_data_cap===32'h0,"PTEXT_0 read=0 (WO)");
-        axi_read(BASE|O_PTEXT_1,4'h1,0); check("TC3",rd_data_cap===32'h0,"PTEXT_1 read=0 (WO)");
+        axi_read(BASE|O_NONCE_0,4'h1,0); check("TC3",rd_data_cap===32'h12345678,"NONCE_0 readback");
+        axi_read(BASE|O_PTEXT_0,4'h1,0); check("TC3",rd_data_cap===32'hDEADBEEF,"PTEXT_0 readback");
+        axi_read(BASE|O_PTEXT_1,4'h1,0); check("TC3",rd_data_cap===32'hCAFEBABE,"PTEXT_1 readback");
         check("TC3",core_key[127:96]===32'hAABBCCDD,"core_key[127:96]");
         check("TC3",core_key[95:64] ===32'h11223344,"core_key[95:64]");
         check("TC3",core_key[63:32] ===32'h55667788,"core_key[63:32]");
@@ -293,18 +359,18 @@ module tb_ascon_axi_slave;
         check("TC5",dma_en===1'b0,"dma_en wire=0");
 
         // ── TC6 : DMA_EN=1 + START ────────────────────────────────────────────
-        $display("\n[TC6] CTRL DMA_EN=1 + START -> core_start AND dma_start");
+        $display("\n[TC6] CTRL DMA_EN=1 + START -> DMA owns core_start");
         apply_reset; clear_pulse_flags;
         axi_write(BASE|O_CTRL,32'h5,4'hF,4'h1,0); wait_cycles(3);
-        check("TC6",obs_core_start===1'b1,"core_start pulsed with DMA_EN=1");
+        check("TC6",obs_core_start===1'b0,"slave core_start suppressed with DMA_EN=1");
         check("TC6",obs_dma_start===1'b1,"dma_start pulsed with DMA_EN=1");
         check("TC6",dma_en===1'b1,"dma_en wire=1");
         axi_read(BASE|O_CTRL,4'h1,0); check("TC6",rd_data_cap[2]===1'b1,"CTRL[2] DMA_EN readback=1");
         apply_reset; clear_pulse_flags;
         axi_write(BASE|O_CTRL,32'h4,4'hF,4'h1,0); wait_cycles(1);
         axi_write(BASE|O_CTRL,32'h1,4'hF,4'h1,0); wait_cycles(3);
-        check("TC6",obs_core_start===1'b1,"core_start pulsed (DMA_EN pre-set)");
-        check("TC6",obs_dma_start===1'b1,"dma_start pulsed (DMA_EN pre-set)");
+        check("TC6",obs_core_start===1'b1,"core_start pulsed after DMA_EN is cleared");
+        check("TC6",obs_dma_start===1'b0,"DMA start requires CTRL DMA_EN bit");
 
         // ── TC7 : SOFT_RST ────────────────────────────────────────────────────
         $display("\n[TC7] CTRL[1]=SOFT_RST clears DONE/DMA_DONE/ERROR; preserves KEY");
@@ -407,9 +473,9 @@ module tb_ascon_axi_slave;
         // ── TC13 : W before AW ────────────────────────────────────────────────
         $display("\n[TC13] AXI write: data arrives before address (W before AW)");
         apply_reset;
-        axi_write_data_first(BASE|O_MODE,32'h3,4'hF,4'h5); wait_cycles(1);
+        axi_write_data_first(BASE|O_MODE,32'h2,4'hF,4'h5); wait_cycles(1);
         axi_read(BASE|O_MODE,4'h1,0);
-        check("TC13",rd_data_cap===32'h3,"MODE correct after W-before-AW");
+        check("TC13",rd_data_cap===32'h2,"MODE correct after W-before-AW");
         check("TC13",rd_resp_cap===2'b00,"RRESP=OKAY after W-before-AW");
 
         // ── TC14 : BREADY delayed ─────────────────────────────────────────────
@@ -482,17 +548,17 @@ module tb_ascon_axi_slave;
         // ── TC20 : B2B reads ──────────────────────────────────────────────────
         $display("\n[TC20] Consecutive back-to-back AXI reads");
         apply_reset;
-        axi_write(BASE|O_MODE,   32'h3,       4'hF,4'h1,0);
+        axi_write(BASE|O_MODE,   32'h2,       4'hF,4'h1,0);
         axi_write(BASE|O_IRQ_EN, 32'h5,       4'hF,4'h1,0);
         axi_write(BASE|O_DMA_SRC,32'hAAAAAAAA,4'hF,4'h1,0);
         axi_write(BASE|O_DMA_DST,32'hBBBBBBBB,4'hF,4'h1,0);
         axi_write(BASE|O_DMA_LEN,32'h20,      4'hF,4'h1,0); wait_cycles(1);
-        axi_read(BASE|O_MODE,   4'h1,0); check("TC20",rd_data_cap===32'h3,       "B2B read: MODE");
+        axi_read(BASE|O_MODE,   4'h1,0); check("TC20",rd_data_cap===32'h2,       "B2B read: MODE");
         axi_read(BASE|O_IRQ_EN, 4'h1,0); check("TC20",rd_data_cap===32'h5,       "B2B read: IRQ_EN");
         axi_read(BASE|O_DMA_SRC,4'h1,0); check("TC20",rd_data_cap===32'hAAAAAAAA,"B2B read: DMA_SRC");
         axi_read(BASE|O_DMA_DST,4'h1,0); check("TC20",rd_data_cap===32'hBBBBBBBB,"B2B read: DMA_DST");
         axi_read(BASE|O_DMA_LEN,4'h1,0); check("TC20",rd_data_cap===32'h20,      "B2B read: DMA_LEN");
-        check("TC20",M_RLAST===1'b1,"RLAST=1 (AXI4-Lite constant)");
+        check("TC20",M_RLAST===1'b0,"RLAST deasserts after final handshake");
 
         // ── TC21 : 1-cycle pulse width ────────────────────────────────────────
         $display("\n[TC21] core_start and dma_start are exactly 1-cycle pulses");
@@ -504,7 +570,7 @@ module tb_ascon_axi_slave;
             M_WDATA=32'h5;M_WSTRB=4'hF;M_WVALID=1'b1;
             for(i=0;i<20;i=i+1) begin @(posedge clk); if(core_start_out)pcs=pcs+1; if(dma_start_out)pds=pds+1; end
             #1;M_AWVALID=1'b0;M_WVALID=1'b0;M_BREADY=1'b1;@(posedge clk);#1;M_BREADY=1'b0;
-            check("TC21",pcs===1,"core_start is exactly 1-cycle pulse");
+            check("TC21",pcs===0,"DMA mode suppresses slave core_start");
             check("TC21",pds===1,"dma_start is exactly 1-cycle pulse");
         end
 
@@ -546,6 +612,89 @@ module tb_ascon_axi_slave;
         check("TC24",obs_dma_soft_rst===1'b1,"dma_soft_rst fires with SOFT_RST");
         axi_write(BASE|O_IRQ_EN,32'h7,4'hF,4'h1,0); wait_cycles(1);
         check("TC24",irq===1'b0,"irq=0 after SOFT_RST clears all flags");
+
+        // ── TC25 : 128-bit CPU data path, bank isolation, and zeroization ──
+        $display("\n[TC25] Full CPU block, context isolation, and ZEROIZE");
+        apply_reset;
+        axi_write(BASE|O_PTEXT_0,32'h11111111,4'hF,4'h1,0);
+        axi_write(BASE|O_PTEXT_1,32'h22222222,4'hF,4'h1,0);
+        axi_write(BASE|O_PTEXT_2,32'h33333333,4'hF,4'h1,0);
+        axi_write(BASE|O_PTEXT_3,32'h44444444,4'hF,4'h1,0);
+        axi_write(BASE|O_KEY_0,  32'hA5A5A5A5,4'hF,4'h1,0);
+        axi_write(BASE|O_NONCE_0,32'h12345678,4'hF,4'h1,0);
+        check("TC25",core_data_in===128'h11111111222222223333333344444444,
+              "CPU-direct path exposes all 128 plaintext bits");
+        axi_write(BASE|O_CONTEXT_SEL,32'h1,4'hF,4'h1,0);
+        axi_write(BASE|O_PTEXT_0,32'hBBBBBBBB,4'hF,4'h1,0);
+        check("TC25",core_data_in[127:96]===32'hBBBBBBBB,"context 1 has independent plaintext");
+        axi_write(BASE|O_CONTEXT_SEL,32'h0,4'hF,4'h1,0);
+        check("TC25",core_data_in===128'h11111111222222223333333344444444,
+              "context 0 payload survives switch-back");
+
+        // Model a decrypt candidate while the core is still active.  It must
+        // remain private and be scrubbed by the same ZEROIZE transaction.
+        axi_write(BASE|O_MODE,32'h2,4'hF,4'h1,0);
+        @(posedge clk); #1;
+        core_busy=1'b1; core_data_out=128'hDEADBEEF_CAFEBABE_01234567_89ABCDEF;
+        core_data_out_valid=1'b1;
+        @(posedge clk); #1;
+        core_data_out_valid=1'b0;
+        check("TC25",dut.reg_plain_pending_0[0]===32'hDEADBEEF,
+              "decrypt candidate remains pending before authentication");
+        clear_pulse_flags;
+        axi_write(BASE|O_CTRL,32'h8,4'hF,4'h1,0); wait_cycles(1);
+        core_busy=1'b0;
+        check("TC25",obs_core_soft_rst===1'b1,"ZEROIZE aborts core state");
+        check("TC25",obs_dma_soft_rst===1'b1,"ZEROIZE aborts DMA state");
+        check("TC25",dut.reg_plain_pending_0[0]===32'h0,
+              "ZEROIZE scrubs pending unauthenticated plaintext");
+        check("TC25",core_key===128'h0,"ZEROIZE clears provisioned key material");
+        check("TC25",core_data_in===128'h0,"ZEROIZE clears CPU payload registers");
+        axi_read(BASE|O_NONCE_0,4'h1,0);
+        check("TC25",rd_data_cap===32'h0,"ZEROIZE clears nonce readback");
+
+        // ── TC26 : AXI4-Full invalid-transfer contract ─────────────────────
+        $display("\n[TC26] AXI illegal sidebands, alignment, and WLAST");
+        apply_reset;
+        axi_write_expect_resp(BASE|O_MODE|32'h2,32'h2,8'd0,3'b010,2'b01,1'b1);
+        check("TC26",wr_resp_cap===2'b10,"unaligned write returns SLVERR");
+        axi_write_expect_resp(BASE|O_MODE,32'h2,8'd0,3'b011,2'b01,1'b1);
+        check("TC26",wr_resp_cap===2'b10,"unsupported AWSIZE returns SLVERR");
+        axi_write_expect_resp(BASE|O_MODE,32'h2,8'd0,3'b010,2'b10,1'b1);
+        check("TC26",wr_resp_cap===2'b10,"unsupported AWBURST returns SLVERR");
+        axi_write_expect_resp(BASE|O_MODE,32'h2,8'd1,3'b010,2'b01,1'b1);
+        check("TC26",wr_resp_cap===2'b10,"early WLAST returns SLVERR");
+        axi_write_late_wlast_expect_slverr;
+        check("TC26",wr_resp_cap===2'b10,"late WLAST returns SLVERR after drain");
+        axi_read_expect_resp(BASE|O_MODE|32'h2,3'b010,2'b01);
+        check("TC26",rd_resp_cap===2'b10 && rd_data_cap===32'h0,
+              "unaligned read returns zero with SLVERR");
+        axi_read_expect_resp(BASE|O_MODE,3'b011,2'b01);
+        check("TC26",rd_resp_cap===2'b10 && rd_data_cap===32'h0,
+              "unsupported ARSIZE returns zero with SLVERR");
+        axi_read_expect_resp(BASE|O_MODE,3'b010,2'b10);
+        check("TC26",rd_resp_cap===2'b10 && rd_data_cap===32'h0,
+              "unsupported ARBURST returns zero with SLVERR");
+
+        // ── TC27 : Hard reset during an accepted write ──────────────────────
+        $display("\n[TC27] Reset during an accepted AXI write");
+        apply_reset;
+        @(negedge clk);
+        M_AWID=4'h7; M_AWADDR=BASE|O_MODE; M_AWLEN=0;
+        M_AWSIZE=3'b010; M_AWBURST=2'b01; M_AWPROT=0; M_AWVALID=1'b1;
+        @(posedge clk); #1;
+        check("TC27",M_AWREADY===1'b0,"address was captured before reset");
+        @(negedge clk);
+        M_AWVALID=1'b0; M_WVALID=1'b0; rst_n=1'b0;
+        repeat(2) @(posedge clk); #1;
+        check("TC27",M_BVALID===1'b0,"reset cancels incomplete write response");
+        check("TC27",M_RVALID===1'b0,"reset leaves no read response active");
+        check("TC27",core_start_out===1'b0 && dma_start_out===1'b0,
+              "reset leaves no control pulse active");
+        rst_n=1'b1;
+        repeat(2) @(posedge clk); #1;
+        check("TC27",M_AWREADY===1'b1 && M_WREADY===1'b1,
+              "write channels recover after reset");
 
         // ── Summary ───────────────────────────────────────────────────────────
         $display("\n================================================================");

@@ -1,0 +1,3 @@
+payload_bytes,before_opt_cycles,before_opt_mbps,dma128_wr64_cycles,dma128_wr64_mbps,read_ahead_rd16_cycles,read_ahead_rd16_mbps,gain_vs_before
+128,100,1024.00,94,1089.36,77,1329.87,1.299x
+256,170,1204.71,163,1256.44,128,1600.00,1.328x

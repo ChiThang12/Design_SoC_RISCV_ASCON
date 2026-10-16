@@ -1,0 +1,109 @@
+Copyright 1986-2021 Xilinx, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2021.2 (win64) Build 3367213 Tue Oct 19 02:48:09 MDT 2021
+| Date         : Sun Oct 11 13:09:47 2026
+| Host         : ChiThang running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file D:/PRJ_SoC/fpga_soc_v2/h3_fpga/reports/fpga_eval_20261011_reset_fix_12jobs/utilization_impl.rpt
+| Design       : h3_pynq_z2_top
+| Device       : xc7z020clg400-1
+| Speed File   : -1
+| Design State : Routed
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++---------------------------+----------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+|          Instance         |           Module           | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs  | RAMB36 | RAMB18 | DSP Blocks |
++---------------------------+----------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+| h3_pynq_z2_top            |                      (top) |      28467 |      26273 |    2194 |    0 | 27373 |     16 |      0 |          4 |
+|   (h3_pynq_z2_top)        |                      (top) |          7 |          7 |       0 |    0 |    24 |      0 |      0 |          0 |
+|   u_soc                   |                 h3_soc_top |      28462 |      26268 |    2194 |    0 | 27349 |     16 |      0 |          4 |
+|     (u_soc)               |                 h3_soc_top |          9 |          9 |       0 |    0 |    11 |      0 |      0 |          0 |
+|     u_ascon               |               ascon_ip_top |      11085 |      10827 |     258 |    0 |  8988 |      0 |      0 |          0 |
+|       (u_ascon)           |               ascon_ip_top |          4 |          4 |       0 |    0 |     2 |      0 |      0 |          0 |
+|       u_core_cpu          |                 ascon_CORE |        784 |        784 |       0 |    0 |   911 |      0 |      0 |          0 |
+|         u_ctrl            |           ascon_CONTROLLER |        629 |        629 |       0 |    0 |     7 |      0 |      0 |          0 |
+|         u_dp              |             ascon_DATAPATH |        107 |        107 |       0 |    0 |   129 |      0 |      0 |          0 |
+|         u_init            |       ascon_INITIALIZATION |          0 |          0 |       0 |    0 |   386 |      0 |      0 |          0 |
+|         u_perm            |          ascon_PERMUTATION |          1 |          1 |       0 |    0 |     2 |      0 |      0 |          0 |
+|         u_state_reg       |       ascon_STATE_REGISTER |          1 |          1 |       0 |    0 |   256 |      0 |      0 |          0 |
+|         u_tag_cmp         |       ascon_TAG_COMPARATOR |          1 |          1 |       0 |    0 |     2 |      0 |      0 |          0 |
+|         u_tag_gen         |        ascon_TAG_GENERATOR |         45 |         45 |       0 |    0 |   129 |      0 |      0 |          0 |
+|       u_dma               |                  ascon_dma |       7362 |       7104 |     258 |    0 |  6088 |      0 |      0 |          0 |
+|         u_atu             |                    dma_atu |         38 |         38 |       0 |    0 |     0 |      0 |      0 |          0 |
+|         u_ctrl_fsm        |               dma_ctrl_fsm |       6188 |       6188 |       0 |    0 |  5296 |      0 |      0 |          0 |
+|         u_err_latch       |              dma_err_latch |          1 |          1 |       0 |    0 |    34 |      0 |      0 |          0 |
+|         u_rd_engine       |            dma_read_engine |        514 |        514 |       0 |    0 |   423 |      0 |      0 |          0 |
+|         u_rd_fifo         |                  sync_fifo |        103 |         17 |      86 |    0 |    14 |      0 |      0 |          0 |
+|         u_snoop_arb       |              dma_snoop_arb |         14 |         14 |       0 |    0 |     3 |      0 |      0 |          0 |
+|         u_wr_engine       |           dma_write_engine |        273 |        273 |       0 |    0 |   302 |      0 |      0 |          0 |
+|         u_wr_fifo         |  sync_fifo__parameterized0 |        232 |         60 |     172 |    0 |    16 |      0 |      0 |          0 |
+|       u_slave             |            ascon_axi_slave |       2894 |       2894 |       0 |    0 |  1954 |      0 |      0 |          0 |
+|       u_wdt               |             ascon_watchdog |         44 |         44 |       0 |    0 |    33 |      0 |      0 |          0 |
+|     u_clint               |                      clint |        193 |        193 |       0 |    0 |   330 |      0 |      0 |          0 |
+|     u_cpu0                |             riscv_cpu_core |       3725 |       3725 |       0 |    0 |  3243 |      0 |      0 |          4 |
+|       (u_cpu0)            |             riscv_cpu_core |          0 |          0 |       0 |    0 |   749 |      0 |      0 |          0 |
+|       ex_mem_reg          |        PIPELINE_REG_EX_MEM |        107 |        107 |       0 |    0 |   191 |      0 |      0 |          0 |
+|       hazard_unit         |           hazard_detection |          0 |          0 |       0 |    0 |     1 |      0 |      0 |          0 |
+|       id_ex_reg           |         PIPELINE_REG_ID_EX |       1596 |       1596 |       0 |    0 |   241 |      0 |      0 |          0 |
+|       if_id_reg           |         PIPELINE_REG_IF_ID |        383 |        383 |       0 |    0 |    71 |      0 |      0 |          0 |
+|       instruction_fetch   |                        IFU |         74 |         74 |       0 |    0 |    98 |      0 |      0 |          0 |
+|       lsu_unit            |                        LSU |        617 |        617 |       0 |    0 |   696 |      0 |      0 |          0 |
+|       mem_wb_reg          |        PIPELINE_REG_MEM_WB |        276 |        276 |       0 |    0 |   105 |      0 |      0 |          0 |
+|       multiplier_unit     |           riscv_multiplier |         98 |         98 |       0 |    0 |    99 |      0 |      0 |          4 |
+|       register_file       |                   reg_file |        576 |        576 |       0 |    0 |   992 |      0 |      0 |          0 |
+|     u_cpu0_imem_bridge    |       h3_imem_fetch_bridge |          5 |          5 |       0 |    0 |    61 |      0 |      0 |          0 |
+|     u_crossbar            |         axi4_crossbar_3m6s |        980 |        980 |       0 |    0 |    83 |      0 |      0 |          0 |
+|       (u_crossbar)        |         axi4_crossbar_3m6s |         39 |         39 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       u_decerr            |          axi4_decerr_slave |         28 |         28 |       0 |    0 |    27 |      0 |      0 |          0 |
+|       u_mux_s0            |         axi4_master_mux_3m |        113 |        113 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s1            |       axi4_master_mux_3m_4 |        146 |        146 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s2            |       axi4_master_mux_3m_5 |        281 |        281 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s3            |       axi4_master_mux_3m_6 |        139 |        139 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s4            |       axi4_master_mux_3m_7 |        142 |        142 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s5            |       axi4_master_mux_3m_8 |         64 |         64 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       u_mux_s6            |       axi4_master_mux_3m_9 |         29 |         29 |       0 |    0 |     8 |      0 |      0 |          0 |
+|     u_dcache0             |                 dcache_top |       8323 |       8323 |       0 |    0 | 11612 |      0 |      0 |          0 |
+|       (u_dcache0)         |                 dcache_top |          1 |          1 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       axi_interface_inst  |     dcache_axi_interface_1 |        317 |        317 |       0 |    0 |   284 |      0 |      0 |          0 |
+|       controller_inst     |        dcache_controller_2 |       3050 |       3050 |       0 |    0 |  1574 |      0 |      0 |          0 |
+|         (controller_inst) |        dcache_controller_2 |       1308 |       1308 |       0 |    0 |   862 |      0 |      0 |          0 |
+|         u_flush_ctrl      |          dcache_flush_ctrl |        945 |        945 |       0 |    0 |   249 |      0 |      0 |          0 |
+|         u_snoop_ctrl      |        dcache_snoop_ctrl_3 |        800 |        800 |       0 |    0 |   463 |      0 |      0 |          0 |
+|       data_array_inst     |          dcache_data_array |       4417 |       4417 |       0 |    0 |  8192 |      0 |      0 |          0 |
+|       tag_array_inst      |           dcache_tag_array |        538 |        538 |       0 |    0 |  1562 |      0 |      0 |          0 |
+|     u_dcache1             |               dcache_top_0 |        139 |        139 |       0 |    0 |   141 |      0 |      0 |          0 |
+|       axi_interface_inst  |       dcache_axi_interface |          8 |          8 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       controller_inst     |          dcache_controller |        131 |        131 |       0 |    0 |   133 |      0 |      0 |          0 |
+|         u_snoop_ctrl      |          dcache_snoop_ctrl |        131 |        131 |       0 |    0 |   133 |      0 |      0 |          0 |
+|     u_dcache_mux          |         axi4_master_mux_2m |          8 |          8 |       0 |    0 |     4 |      0 |      0 |          0 |
+|     u_dcache_snoop_arb    |      dcache_snoop_arb_3to1 |          2 |          2 |       0 |    0 |     3 |      0 |      0 |          0 |
+|     u_dcache_snoop_bus    |      dcache_snoop_bus_2way |        243 |        243 |       0 |    0 |   425 |      0 |      0 |          0 |
+|     u_dmem                |        data_mem_axi4_slave |        249 |        249 |       0 |    0 |    87 |     16 |      0 |          0 |
+|       (u_dmem)            |        data_mem_axi4_slave |          4 |          4 |       0 |    0 |    34 |      0 |      0 |          0 |
+|       dmem                |             data_mem_burst |        245 |        245 |       0 |    0 |    53 |     16 |      0 |          0 |
+|     u_imem                |         inst_mem_axi_slave |       2215 |        279 |    1936 |    0 |   120 |      0 |      0 |          0 |
+|       (u_imem)            |         inst_mem_axi_slave |          4 |          4 |       0 |    0 |    21 |      0 |      0 |          0 |
+|       imem                |                   inst_mem |       2211 |        275 |    1936 |    0 |    99 |      0 |      0 |          0 |
+|     u_power_manager       |           h3_power_manager |        129 |        129 |       0 |    0 |   129 |      0 |      0 |          0 |
+|     u_soc_ctrl            |             soc_ctrl_slave |        389 |        389 |       0 |    0 |   245 |      0 |      0 |          0 |
+|     u_uart                |                   uart_top |        738 |        738 |       0 |    0 |  1690 |      0 |      0 |          0 |
+|       u_axi               |             uart_axi_slave |         29 |         29 |       0 |    0 |    61 |      0 |      0 |          0 |
+|       u_baud              |              uart_baud_gen |         27 |         27 |       0 |    0 |    22 |      0 |      0 |          0 |
+|       u_irq               |               uart_irq_gen |          0 |          0 |       0 |    0 |     2 |      0 |      0 |          0 |
+|       u_rx                |                    uart_rx |         20 |         20 |       0 |    0 |    22 |      0 |      0 |          0 |
+|       u_rx_fifo           |  uart_fifo__parameterized0 |        224 |        224 |       0 |    0 |   526 |      0 |      0 |          0 |
+|       u_tx                |                    uart_tx |          9 |          9 |       0 |    0 |    15 |      0 |      0 |          0 |
+|       u_tx_fifo           |                  uart_fifo |        435 |        435 |       0 |    0 |  1042 |      0 |      0 |          0 |
+|     u_width_conv          | axi_width_converter_64to32 |         42 |         42 |       0 |    0 |   177 |      0 |      0 |          0 |
++---------------------------+----------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

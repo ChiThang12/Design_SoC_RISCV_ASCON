@@ -213,7 +213,7 @@ else
         ip="${IP_NAME[$t]:-$t}"
         printf "  %-40s ... " "$ip"
         cp "$hex" memory/program.hex
-        if ./workflow/urun_verilog.sh -l "$t" run_soc_ascon.v > /dev/null 2>&1; then
+        if bash workflow/urun_verilog.sh -g2005 -l "$t" run_soc_ascon.v > /dev/null 2>&1; then
             echo "DONE"
         else
             echo "SIM_ERR"

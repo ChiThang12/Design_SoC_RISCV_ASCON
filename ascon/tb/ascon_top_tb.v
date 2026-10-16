@@ -133,7 +133,7 @@ module tb_ascon_CORE;
         endcase
     endfunction
 
-    wire         hw_ad_last_r = dut.u_ctrl.ad_last_r;  // probe CONTROLLER latch
+    wire         hw_ad_last_r = dut.u_ctrl.ad_last_latched;  // probe CONTROLLER latch
 
     // -------------------------------------------------------------------------
     // Event monitor

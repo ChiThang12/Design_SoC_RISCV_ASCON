@@ -99,9 +99,11 @@ module uart_top #(
     input  wire uart_rx,
 
     // =========================================================================
-    // Interrupt → PLIC source [0]
+    // Interrupt → PLIC
     // =========================================================================
     output wire irq_out,
+    output wire tx_irq_out,
+    output wire rx_irq_out,
     output wire uart_active,
 
     // =========================================================================
@@ -210,7 +212,9 @@ module uart_top #(
         .reg_tx_irq_en   (reg_tx_irq_en),
         .tx_empty_irq_in (tx_empty_irq_w),
         .rx_valid_irq_in (rx_valid_irq_w),
-        .irq_out         (irq_out)
+        .irq_out         (irq_out),
+        .tx_irq_out      (tx_irq_out),
+        .rx_irq_out      (rx_irq_out)
     );
 
     // =========================================================================

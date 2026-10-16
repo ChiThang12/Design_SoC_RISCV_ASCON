@@ -42,7 +42,7 @@ The SoC features a 32-bit flat memory space. The 5M-12S AXI4 Crossbar decodes ad
 | Slave | Module | Base Address | Address Mask | Size |
 |-------|--------|--------------|--------------|------|
 | **S0**  | IMEM (Instruction Memory) | `0x0000_0000` | `0xFFFF_E000` | 8 KB |
-| **S1**  | DMEM (Data Memory) | `0x1000_0000` | `0xFFFF_E000` | 8 KB |
+| **S1**  | DMEM (Data Memory) | `0x1000_0000` | `0xFFFF_0000` | 64 KB |
 | **S2**  | ASCON Crypto Accelerator | `0x2000_0000` | `0xFFFF_F000` | 4 KB |
 | **S3**  | SoC Control Registers | `0x3000_0000` | `0xFFFF_F000` | 4 KB |
 | **S4**  | CLINT (Core Local Interruptor) | `0x4000_0000` | `0xFFFF_0000` | 64 KB |

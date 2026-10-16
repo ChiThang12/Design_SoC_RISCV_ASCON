@@ -18,6 +18,12 @@
 #define TV_AD_W0    0x46524D48u
 #define TV_AD_W1    0x00000001u
 #define TV_AD_LEN   8u
+#define TV_CT_W0    0xF760A78Dul
+#define TV_CT_W1    0x729F4936ul
+#define TV_TAG_0    0x3B58DF12ul
+#define TV_TAG_1    0x3FCEE956ul
+#define TV_TAG_2    0x3D24F518ul
+#define TV_TAG_3    0xBF21CB28ul
 
 #define TIMEOUT_LIMIT 20000u
 
@@ -72,6 +78,13 @@ static int run_cpu8_ad_test(void)
 
     ascon_get_ctext(&c0, &c1);
     ascon_get_tag(&tag0, &tag1, &tag2, &tag3);
+    if (c0 != TV_CT_W0 || c1 != TV_CT_W1 ||
+        tag0 != TV_TAG_0 || tag1 != TV_TAG_1 ||
+        tag2 != TV_TAG_2 || tag3 != TV_TAG_3) {
+        DMEM->RETCODE = (uint32_t)-4;
+        uart_puts("[FAIL] ascon_cpu8_ad golden mismatch\r\n");
+        return -1;
+    }
     cycles = t1 - t0;
     throughput = 6400u / (cycles ? cycles : 1u);
 

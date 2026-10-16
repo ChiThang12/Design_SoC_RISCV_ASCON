@@ -1,0 +1,20 @@
+Copyright 1986-2021 Xilinx, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2021.2 (win64) Build 3367213 Tue Oct 19 02:48:09 MDT 2021
+| Date         : Mon Oct 12 08:36:12 2026
+| Host         : ChiThang running 64-bit major release  (build 9200)
+| Command      : report_clock_networks -file D:/PRJ_SoC/fpga_soc_v2/h3_fpga/reports/fpga_bringup_20261012_20mhz_debounce_14jobs/clock_networks_impl.rpt
+| Design       : h3_pynq_z2_top
+| Device       : 7z020-clg400
+| Speed File   : -1  PRODUCTION 1.12 2019-11-22
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Clock Networks Report
+
+
+Constrained Clocks
+-------------------
+
+Clock pynq_z2_clk_125mhz (125MHz)(endpoints: 23155 clock, 1 nonclock)
+Port clk_125mhz
+

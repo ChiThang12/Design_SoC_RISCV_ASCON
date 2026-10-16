@@ -48,6 +48,7 @@ module ascon_CORE #(
     input  wire [127:0] ad_in,
     input  wire         ad_valid,
     input  wire         ad_last,
+    input  wire [6:0]   ad_len,
     input  wire [127:0] data_in,
     input  wire         data_valid,
     input  wire         data_last,
@@ -218,7 +219,7 @@ module ascon_CORE #(
         .enc_dec(ctrl_dp_enc_dec),
         .pad_enable(ctrl_dp_pad_enable), .block_sel(ctrl_dp_block_sel),
         .is_extra_pad_block(ctrl_is_extra_pad),  // NEW
-        .ad_in(ad_in), .data_in(data_in), .data_len(data_len),
+        .ad_in(ad_in), .data_in(data_in), .ad_len(ad_len), .data_len(data_len),
         .state_in(state_reg_out),
         .state_xored(dp_state_xored),
         .data_out(dp_data_out), .data_out_valid(dp_data_out_valid),
@@ -264,7 +265,7 @@ module ascon_CORE #(
         .clk(clk), .rst_n(rst_n),
         .start(start), .mode(mode_int), .enc_dec(enc_dec),  // ← mode_int
         .key_in(key_in), .nonce_in(nonce_in),
-        .ad_in(ad_in), .ad_valid(ad_valid), .ad_last(ad_last),
+        .ad_in(ad_in), .ad_valid(ad_valid), .ad_last(ad_last), .ad_len(ad_len),
         .data_in(data_in), .data_valid(data_valid), .data_last(data_last), .data_len(data_len),
         .tag_received(tag_received),
         .data_ready(data_ready), .ad_ready(ad_ready), .data_out_valid(ctrl_data_out_valid),

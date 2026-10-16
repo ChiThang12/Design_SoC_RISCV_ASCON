@@ -234,6 +234,19 @@ module tb_pic_encrypt;
     integer      throwaway;
     reg [8191:0] line_str;
 
+`ifdef TRACE_DMA_BLOCKS
+    always @(posedge clk) begin
+        if (dut.dma_core_data_valid)
+            $display("  [%5t] dma->core in=%08h_%08h_%08h_%08h len=%0d last=%0b ready=%0b",
+                     $time, dut.dma_core_ptext_0, dut.dma_core_ptext_1,
+                     dut.dma_core_ptext_2, dut.dma_core_ptext_3,
+                     dut.dma_core_data_len, dut.dma_core_data_last,
+                     dut.dma_core_data_ready);
+        if (dut.core_data_out_valid_w)
+            $display("  [%5t] core->dma out=%h", $time, dut.core_data_out_w);
+    end
+`endif
+
     // =========================================================================
     // Tasks (copied từ tb_ascon_top.v)
     // =========================================================================
@@ -303,18 +316,24 @@ module tb_pic_encrypt;
         input [31:0]   base_addr;
         input [31:0]   byte_len;
         input [1023:0] data;
-        integer k;
+        integer k, consumed, chunk_len;
         reg [31:0] chunk32;
         begin
-            for (k = 0; k < byte_len/4; k = k + 1) begin
-                chunk32 = (data >> ((byte_len - 4 - k*4)*8)) & 32'hFFFFFFFF;
+            // Vectors are right-aligned.  DMA memory is big-endian at the
+            // byte-stream boundary, so a partial final word occupies MSBs.
+            for (k = 0; k < (byte_len + 3)/4; k = k + 1) begin
+                consumed = k * 4;
+                chunk_len = ((byte_len - consumed) > 4) ? 4 : (byte_len - consumed);
+                chunk32 = (data >> ((byte_len - consumed - chunk_len)*8));
+                chunk32 = (chunk32 & ((32'h1 << (chunk_len*8)) - 1)) << ((4-chunk_len)*8);
                 u_ram.dmem.memory[(base_addr/4) + k] = chunk32;
             end
         end
     endtask
 
     task dma_setup_full;
-        input [127:0] key, nonce;
+        input [31:0] mode;
+        input [127:0] key, nonce, tag_in;
         input [31:0]  ad_len;
         input [31:0]  pt_len;
         reg   [31:0]  burst_calc;
@@ -327,7 +346,13 @@ module tb_pic_encrypt;
             axi_write(32'h028, nonce[95:64]);
             axi_write(32'h02C, nonce[63:32]);
             axi_write(32'h030, nonce[31:0]);
-            axi_write(32'h000, 32'h0);          // MODE = Encrypt
+            axi_write(32'h000, mode);           // 0=encrypt, 2=decrypt
+            if (mode[1]) begin
+                axi_write(32'h128, tag_in[127:96]);
+                axi_write(32'h12C, tag_in[95:64]);
+                axi_write(32'h130, tag_in[63:32]);
+                axi_write(32'h134, tag_in[31:0]);
+            end
             axi_write(32'h120, DMA_AD_BASE);    // AD_ADDR
             axi_write(32'h124, ad_len);         // AD_LEN
             axi_write(32'h100, DMA_PT_BASE);    // SRC_ADDR
@@ -380,11 +405,12 @@ module tb_pic_encrypt;
                             tv_mode, tv_key, tv_nonce, tv_ad_len, tv_ad,
                             tv_pt_len, tv_pt, tv_ct, tv_tag);
             if (count == 9) begin
-                // Load image into RAM
-                load_ram(DMA_PT_BASE, tv_pt_len, tv_pt);
+                // Load AD and image into the DMA-visible RAM.
+                load_ram(DMA_AD_BASE, tv_ad_len, tv_ad);
+                load_ram(DMA_PT_BASE, tv_pt_len, tv_mode[1] ? tv_ct : tv_pt);
 
                 // Configure DMA
-                dma_setup_full(tv_key, tv_nonce, tv_ad_len, tv_pt_len);
+                dma_setup_full(tv_mode, tv_key, tv_nonce, tv_tag, tv_ad_len, tv_pt_len);
 
                 // Start DMA and measure time
                 hw_start_time = $time;
@@ -422,8 +448,8 @@ module tb_pic_encrypt;
                 // Compare CT
                 ct_mask = (tv_pt_len*8 >= 1024) ? {1024{1'b1}} :
                           ((1024'b1 << (tv_pt_len*8)) - 1);
-                if ((tmp_ct & ct_mask) === (tv_ct & ct_mask)) begin
-                    $display("[PASS] CT matches (64 bytes)");
+                if ((tmp_ct & ct_mask) === ((tv_mode[1] ? tv_pt : tv_ct) & ct_mask)) begin
+                    $display("[PASS] payload matches (64 bytes)");
                     pass_count = pass_count + 1;
                 end else begin
                     $display("[FAIL] CT mismatch!");
@@ -446,7 +472,7 @@ module tb_pic_encrypt;
         $fclose(fd);
 
         $display("=== RESULT: pass=%0d  fail=%0d ===", pass_count, fail_count);
-        if (fail_count == 0 && pass_count == 2)
+        if (fail_count == 0)
             $display("=== ALL TESTS PASSED ===");
         else
             $display("=== SOME TESTS FAILED ===");

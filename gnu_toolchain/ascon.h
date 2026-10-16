@@ -24,13 +24,11 @@
  *
  * ── Fix v2.4 (giữ nguyên): FIX-MODE-OVERLAP ────────────────────────────────
  * ADDR_MODE (offset 0x000):
- *   bit[0] = variant  : 0 = ASCON-128,  1 = ASCON-128a
- *   bit[1] = direction: 0 = Encrypt,    1 = Decrypt
+ *   bit[0] = reserved : must be zero
+ *   bit[1] = direction: 0 = Encrypt, 1 = Decrypt
  *
- *   ASCON_MODE_128_ENC  (0x0)  ASCON-128  Encrypt
- *   ASCON_MODE_128A_ENC (0x1)  ASCON-128a Encrypt
- *   ASCON_MODE_128_DEC  (0x2)  ASCON-128  Decrypt
- *   ASCON_MODE_128A_DEC (0x3)  ASCON-128a Decrypt
+ *   ASCON_MODE_AEAD128_ENC (0x0) NIST Ascon-AEAD128 Encrypt
+ *   ASCON_MODE_AEAD128_DEC (0x2) NIST Ascon-AEAD128 Decrypt
  * ============================================================================ */
 
 #ifndef _ASCON_H_
@@ -57,8 +55,12 @@
 #define ASCON_OFS_PTEXT_0   0x034
 #define ASCON_OFS_PTEXT_1   0x038
 #define ASCON_OFS_DATA_LEN  0x03C
+#define ASCON_OFS_PTEXT_2   0x068
+#define ASCON_OFS_PTEXT_3   0x06C
 #define ASCON_OFS_CTEXT_0   0x040
 #define ASCON_OFS_CTEXT_1   0x044
+#define ASCON_OFS_CTEXT_2   0x070
+#define ASCON_OFS_CTEXT_3   0x074
 #define ASCON_OFS_TAG_0     0x048
 #define ASCON_OFS_TAG_1     0x04C
 #define ASCON_OFS_TAG_2     0x050
@@ -70,21 +72,19 @@
 
 /* ── Mode Register Bits (Thanh ghi 0x000) ──────────────────────────────── */
 /*
- *  bit[0] VARIANT  : 0 = ASCON-128, 1 = ASCON-128a
- *  bit[1] DIRECTION: 0 = Encrypt,   1 = Decrypt
+ *  bit[0] RESERVED : must be zero
+ *  bit[1] DIRECTION: 0 = Encrypt, 1 = Decrypt
  *
  *  FIX-MODE-OVERLAP v2.4: tách variant và direction thành 2 bit riêng.
  */
-#define ASCON_MODE_VARIANT_128      (0u << 0)   /* ASCON-128  */
-#define ASCON_MODE_VARIANT_128A     (1u << 0)   /* ASCON-128a */
 #define ASCON_MODE_DIR_ENC          (0u << 1)   /* Encrypt    */
 #define ASCON_MODE_DIR_DEC          (1u << 1)   /* Decrypt    */
 
-/* 4 tổ hợp hợp lệ (dùng trực tiếp với ascon_set_mode) */
-#define ASCON_MODE_128_ENC   (ASCON_MODE_VARIANT_128  | ASCON_MODE_DIR_ENC)  /* 0x0 */
-#define ASCON_MODE_128A_ENC  (ASCON_MODE_VARIANT_128A | ASCON_MODE_DIR_ENC)  /* 0x1 */
-#define ASCON_MODE_128_DEC   (ASCON_MODE_VARIANT_128  | ASCON_MODE_DIR_DEC)  /* 0x2 */
-#define ASCON_MODE_128A_DEC  (ASCON_MODE_VARIANT_128A | ASCON_MODE_DIR_DEC)  /* 0x3 */
+/* Canonical NIST Ascon-AEAD128 mode values. */
+#define ASCON_MODE_AEAD128_ENC ASCON_MODE_DIR_ENC
+#define ASCON_MODE_AEAD128_DEC ASCON_MODE_DIR_DEC
+#define ASCON_MODE_128_ENC     ASCON_MODE_AEAD128_ENC
+#define ASCON_MODE_128_DEC     ASCON_MODE_AEAD128_DEC
 
 /* ── Status Bits (Thanh ghi 0x004) ─────────────────────────────────────── */
 #define ASCON_ST_CORE_BUSY  (1u << 0)
@@ -155,12 +155,11 @@ static inline void ascon_soft_reset(void) {
 }
 
 /* 2. Cấu hình Mode
- *    Dùng các macro: ASCON_MODE_128_ENC / ASCON_MODE_128A_ENC /
- *                   ASCON_MODE_128_DEC / ASCON_MODE_128A_DEC
+ *    Dùng các macro: ASCON_MODE_AEAD128_ENC / ASCON_MODE_AEAD128_DEC
  *
  *    Ví dụ:
  *      ascon_set_mode(ASCON_MODE_128_ENC);    // ASCON-128  Encrypt
- *      ascon_set_mode(ASCON_MODE_128A_DEC);   // ASCON-128a Decrypt
+ *      ascon_set_mode(ASCON_MODE_AEAD128_DEC);
  */
 static inline void ascon_set_mode(uint32_t mode_val) {
     ASCON_WRITE(ASCON_OFS_MODE, mode_val);
@@ -183,13 +182,24 @@ static inline void ascon_set_nonce(uint32_t n0, uint32_t n1, uint32_t n2, uint32
 }
 
 /* -------------------------------------------------------------------------
- * CPU-DIRECT MODE (nạp tay qua thanh ghi, tối đa 64-bit plaintext)
+ * CPU-DIRECT MODE (nạp tay qua thanh ghi, tối đa 128-bit plaintext)
  * ------------------------------------------------------------------------- */
 
-/* Nạp plaintext (tối đa 64-bit = 2 word) và độ dài thực tính bằng byte */
+/* Nạp plaintext 64-bit compatibility helper và độ dài thực tính bằng byte. */
 static inline void ascon_set_ptext(uint32_t p0, uint32_t p1, uint32_t byte_len) {
     ASCON_WRITE(ASCON_OFS_PTEXT_0,  p0);
     ASCON_WRITE(ASCON_OFS_PTEXT_1,  p1);
+    ASCON_WRITE(ASCON_OFS_DATA_LEN, byte_len);
+}
+
+/* Nạp một block Ascon-AEAD128 đầy đủ (128-bit). */
+static inline void ascon_set_ptext128(uint32_t p0, uint32_t p1,
+                                      uint32_t p2, uint32_t p3,
+                                      uint32_t byte_len) {
+    ASCON_WRITE(ASCON_OFS_PTEXT_0, p0);
+    ASCON_WRITE(ASCON_OFS_PTEXT_1, p1);
+    ASCON_WRITE(ASCON_OFS_PTEXT_2, p2);
+    ASCON_WRITE(ASCON_OFS_PTEXT_3, p3);
     ASCON_WRITE(ASCON_OFS_DATA_LEN, byte_len);
 }
 
@@ -244,6 +254,14 @@ static inline uint32_t ascon_wait_dma_done(void) {
 static inline void ascon_get_ctext(uint32_t *c0, uint32_t *c1) {
     ASCON_READ(ASCON_OFS_CTEXT_0, *c0);
     ASCON_READ(ASCON_OFS_CTEXT_1, *c1);
+}
+
+static inline void ascon_get_ctext128(uint32_t *c0, uint32_t *c1,
+                                      uint32_t *c2, uint32_t *c3) {
+    ASCON_READ(ASCON_OFS_CTEXT_0, *c0);
+    ASCON_READ(ASCON_OFS_CTEXT_1, *c1);
+    ASCON_READ(ASCON_OFS_CTEXT_2, *c2);
+    ASCON_READ(ASCON_OFS_CTEXT_3, *c3);
 }
 
 /* Đọc authentication tag (128-bit, 4 word) */

@@ -23,6 +23,7 @@ module ascon_DATAPATH #(
 
     input  wire [127:0] ad_in,
     input  wire [127:0] data_in,
+    input  wire [6:0]   ad_len,
     input  wire [6:0]   data_len,
     input  wire [319:0] state_in,
 
@@ -47,7 +48,8 @@ module ascon_DATAPATH #(
     endgenerate
 
     // extra_pad_block_needed: block đầy, cần thêm block pad riêng
-    assign extra_pad_block_needed = pad_enable && (data_len == rate_bytes);
+    wire [6:0] active_len = (block_sel == 2'b00) ? ad_len : data_len;
+    assign extra_pad_block_needed = pad_enable && (active_len == rate_bytes);
 
     // Select correct input source
     wire [127:0] raw_input = (block_sel == 2'b00) ? ad_in : data_in;
@@ -125,7 +127,7 @@ module ascon_DATAPATH #(
     reg [127:0] padded_data;
     always @(*) begin
         if (pad_enable)
-            padded_data = apply_padding(raw_input, data_len, rate_bytes);
+            padded_data = apply_padding(raw_input, active_len, rate_bytes);
         else
             padded_data = raw_input;
     end

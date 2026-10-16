@@ -75,14 +75,16 @@ module tb_ascon_dma;
     reg  [ADDR_WIDTH-1:0]  src_addr, dst_addr;
     reg  [31:0]            byte_len;
     reg  [7:0]             burst_len;
+    reg  [0:0]             context_id;
     reg  [ADDR_WIDTH-1:0]  atu_base, atu_window;
     reg  [1:0]             coh_ctrl;
-    reg                    dma_start, dma_soft_rst;
+    reg                    dma_start, dma_soft_rst, decrypt, core_tag_match;
 
     wire                   dma_busy, dma_done, dma_error;
     wire                   status_rd_done, status_wr_done;
     wire                   status_rd_error, status_wr_error, status_fifo_overflow;
     wire [ADDR_WIDTH-1:0]  dma_err_addr;
+    wire [0:0]             context_id_active;
 
     // =========================================================================
     // CORE mock signals
@@ -157,8 +159,11 @@ module tb_ascon_dma;
         .ad_src_addr(32'h0), .ad_len(32'h0),
         .atu_base(atu_base), .atu_window(atu_window),
         .coh_ctrl(coh_ctrl),
+        .context_id(context_id),
         .dma_start(dma_start), .dma_soft_rst(dma_soft_rst),
+        .decrypt(decrypt), .core_tag_match(core_tag_match),
         .dma_busy(dma_busy), .dma_done(dma_done), .dma_error(dma_error),
+        .context_id_active(context_id_active),
         .status_rd_done(status_rd_done), .status_wr_done(status_wr_done),
         .status_rd_error(status_rd_error), .status_wr_error(status_wr_error),
         .status_fifo_overflow(status_fifo_overflow),
@@ -520,7 +525,9 @@ module tb_ascon_dma;
         integer i;
         begin
             rst_n = 0; dma_start = 0; dma_soft_rst = 0;
+            decrypt = 0; core_tag_match = 1;
             src_addr = 0; dst_addr = 0; byte_len = 8; burst_len = 0;
+            context_id = 1'b0;
             atu_base = 32'h3000_0000; atu_window = 32'h0000_1000;
             coh_ctrl = 2'b00;
             dc_snoop_req_ready = 1'b1;
@@ -773,6 +780,60 @@ module tb_ascon_dma;
         check("TC11", mem[8'h2A] === 64'hEDCBA987_6543210F, "Beat0: snoop-derived ctext correct");
         check("TC11", mem[8'h2B] === 64'hDEADBEEF_CAFEBABE, "Beat1: tag_0/tag_1 correct");
         check("TC11", mem[8'h2C] === 64'h01234567_89ABCDEF, "Beat2: tag_2/tag_3 correct");
+
+        // ─── TC12: context is latched for the duration of a DMA transfer ───
+        $display("\n[TC12] DMA active context remains stable after selection changes");
+        apply_reset;
+        mem[8'h0C] = 64'h01234567_89ABCDEF;
+        src_addr = 32'h0000_0060; dst_addr = 32'h0000_0160;
+        context_id = 1'b1;
+        pulse_dma_start;
+        @(posedge clk);
+        check("TC12", context_id_active === 1'b1, "context 1 captured at DMA start");
+        context_id = 1'b0;
+        wait_cycles(4);
+        check("TC12", context_id_active === 1'b1, "active context ignores later selection change");
+        wait_dma_done(300);
+        check("TC12", done_seen === 1'b1 && error_seen === 1'b0, "context-latched transfer completes");
+
+        // ─── TC13: decrypt must not write unauthenticated plaintext ─────────
+        $display("\n[TC13] Fail-closed DMA decrypt on tag mismatch");
+        apply_reset;
+        mem[8'h0D] = 64'h01234567_89ABCDEF;
+        mem[8'h2D] = 64'hA5A5A5A5_5A5A5A5A;
+        src_addr = 32'h0000_0068; dst_addr = 32'h0000_0168;
+        byte_len = 8; burst_len = 0;
+        decrypt = 1'b1;
+        core_tag_match = 1'b0;
+        pulse_dma_start;
+        wait_dma_done(300);
+        wait_cycles(3);
+        check("TC13", done_seen === 1'b1, "DMA terminates after failed authentication");
+        check("TC13", error_seen === 1'b1, "tag mismatch reports DMA error");
+        check("TC13", M_AXI_AWVALID === 1'b0 && M_AXI_WVALID === 1'b0,
+              "no pending AXI plaintext write");
+        check("TC13", mem[8'h2D] === 64'hA5A5A5A5_5A5A5A5A,
+              "destination remains unchanged on tag mismatch");
+
+        // ─── TC14: authenticated decrypt releases payload and not the tag ───
+        $display("\n[TC14] Authenticated DMA decrypt releases payload only");
+        apply_reset;
+        mem[8'h0E] = 64'h89ABCDEF_01234567;
+        mem[8'h2E] = 64'h0;
+        mem[8'h2F] = 64'hB6B6B6B6_6B6B6B6B;
+        src_addr = 32'h0000_0070; dst_addr = 32'h0000_0170;
+        byte_len = 8; burst_len = 0;
+        decrypt = 1'b1;
+        core_tag_match = 1'b1;
+        pulse_dma_start;
+        wait_dma_done(300);
+        wait_cycles(3);
+        check("TC14", done_seen === 1'b1 && error_seen === 1'b0,
+              "authenticated decrypt completes without error");
+        check("TC14", mem[8'h2E] === 64'h76543210_FEDCBA98,
+              "authenticated plaintext reaches destination");
+        check("TC14", mem[8'h2F] === 64'hB6B6B6B6_6B6B6B6B,
+              "decrypt does not append a tag to plaintext destination");
 
         // ─── Summary ──────────────────────────────────────────────────────────
         $display("\n================================================================");

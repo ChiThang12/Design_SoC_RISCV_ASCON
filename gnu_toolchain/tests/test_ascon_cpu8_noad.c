@@ -15,6 +15,12 @@
 #define TV_NONCE_3  0x1C1D1E1Fu
 #define TV_PT_W0    0xA0000000u
 #define TV_PT_W1    0xB0000000u
+#define TV_CT_W0    0x68E2FCCDul
+#define TV_CT_W1    0xB049E3CDul
+#define TV_TAG_0    0xDE552D90ul
+#define TV_TAG_1    0x5847E17Cul
+#define TV_TAG_2    0xF3FA4DB6ul
+#define TV_TAG_3    0x88E0D63Aul
 
 #define TIMEOUT_LIMIT 20000u
 
@@ -69,6 +75,13 @@ static int run_cpu8_noad_test(void)
 
     ascon_get_ctext(&c0, &c1);
     ascon_get_tag(&tag0, &tag1, &tag2, &tag3);
+    if (c0 != TV_CT_W0 || c1 != TV_CT_W1 ||
+        tag0 != TV_TAG_0 || tag1 != TV_TAG_1 ||
+        tag2 != TV_TAG_2 || tag3 != TV_TAG_3) {
+        DMEM->RETCODE = (uint32_t)-4;
+        uart_puts("[FAIL] ascon_cpu8_noad golden mismatch\r\n");
+        return -1;
+    }
     cycles = t1 - t0;
     throughput = 6400u / (cycles ? cycles : 1u);
 

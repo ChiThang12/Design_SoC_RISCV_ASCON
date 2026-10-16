@@ -123,6 +123,16 @@ real    h3_avg_core_latency;
 real    h3_avg_ctx_switch_interval;
 `endif
 
+`ifdef H3_ACTIVE_CONTEXT_TRACE
+integer h3_active_context_ops;
+integer h3_active_context_data_events;
+integer h3_active_context_tag_events;
+integer h3_active_context_mismatches;
+reg     h3_active_trace_inflight;
+reg     h3_active_trace_context;
+reg     h3_active_trace_prev_context_sel;
+`endif
+
 wire core0_dc_req;
 wire core1_dc_req;
 
@@ -232,6 +242,15 @@ initial begin
     h3_avg_core_latency = 0.0;
     h3_avg_ctx_switch_interval = 0.0;
 `endif
+`ifdef H3_ACTIVE_CONTEXT_TRACE
+    h3_active_context_ops = 0;
+    h3_active_context_data_events = 0;
+    h3_active_context_tag_events = 0;
+    h3_active_context_mismatches = 0;
+    h3_active_trace_inflight = 1'b0;
+    h3_active_trace_context = 1'b0;
+    h3_active_trace_prev_context_sel = 1'b0;
+`endif
 
     repeat (20) @(posedge clk);
     ext_rst_n = 1'b1;
@@ -318,6 +337,50 @@ always @(posedge clk) begin
     h3_prev_core_done = chip.u_soc_top.u_ascon.core_done_w;
 `endif
 
+`ifdef H3_ACTIVE_CONTEXT_TRACE
+    if (chip.u_soc_top.u_ascon.u_slave.reg_context_sel != h3_active_trace_prev_context_sel) begin
+        $display("[H3-ACTIVE] context_sel cycle=%0d context=%0d inflight=%0d",
+                 cycles, chip.u_soc_top.u_ascon.u_slave.reg_context_sel,
+                 h3_active_trace_inflight);
+        h3_active_trace_prev_context_sel = chip.u_soc_top.u_ascon.u_slave.reg_context_sel;
+    end
+
+    if (chip.u_soc_top.u_ascon.core_start_mux) begin
+        h3_active_context_ops = h3_active_context_ops + 1;
+        h3_active_trace_inflight = 1'b1;
+        h3_active_trace_context = chip.u_soc_top.u_ascon.u_slave.reg_context_active;
+        $display("[H3-ACTIVE] core_start cycle=%0d active_context=%0d",
+                 cycles, h3_active_trace_context);
+    end
+
+    if (chip.u_soc_top.u_ascon.core_data_out_valid_w) begin
+        h3_active_context_data_events = h3_active_context_data_events + 1;
+        $display("[H3-ACTIVE] data_out cycle=%0d active_context=%0d",
+                 cycles, chip.u_soc_top.u_ascon.u_slave.reg_context_active);
+        if (h3_active_trace_inflight &&
+            chip.u_soc_top.u_ascon.u_slave.reg_context_active != h3_active_trace_context)
+            h3_active_context_mismatches = h3_active_context_mismatches + 1;
+    end
+
+    if (chip.u_soc_top.u_ascon.core_tag_valid_w) begin
+        h3_active_context_tag_events = h3_active_context_tag_events + 1;
+        $display("[H3-ACTIVE] tag_out cycle=%0d active_context=%0d",
+                 cycles, chip.u_soc_top.u_ascon.u_slave.reg_context_active);
+        if (h3_active_trace_inflight &&
+            chip.u_soc_top.u_ascon.u_slave.reg_context_active != h3_active_trace_context)
+            h3_active_context_mismatches = h3_active_context_mismatches + 1;
+    end
+
+    if (chip.u_soc_top.u_ascon.core_done_w) begin
+        $display("[H3-ACTIVE] core_done cycle=%0d active_context=%0d",
+                 cycles, chip.u_soc_top.u_ascon.u_slave.reg_context_active);
+        if (h3_active_trace_inflight &&
+            chip.u_soc_top.u_ascon.u_slave.reg_context_active != h3_active_trace_context)
+            h3_active_context_mismatches = h3_active_context_mismatches + 1;
+        h3_active_trace_inflight = 1'b0;
+    end
+`endif
+
     if (dmem_result == RESULT_FAIL) begin
         $display("[FAIL] %s firmware reported RESULT_FAIL at cycle %0d", `SCENARIO_NAME, cycles);
         $display("  sig0=%08x sig1=%08x heartbeat=%0d count=%0d aux0=%08x aux1=%08x gpio=%08x",
@@ -381,6 +444,15 @@ always @(posedge clk) begin
                      h3_ctx_delta_max);
         end
 `endif
+`ifdef H3_ACTIVE_CONTEXT_TRACE
+        $display("  h3_active_context_ops=%0d data_events=%0d tag_events=%0d mismatches=%0d",
+                 h3_active_context_ops, h3_active_context_data_events,
+                 h3_active_context_tag_events, h3_active_context_mismatches);
+        if (h3_active_context_mismatches != 0) begin
+            $display("[FAIL] %s active-context mismatch", `SCENARIO_NAME);
+            $finish;
+        end
+`endif
         $finish;
     end
 
@@ -421,7 +493,7 @@ always @(posedge clk) begin
                  chip.u_soc_top.u_ascon.core_tag_valid_w);
         $display("  ascon dma: ctrl_phase=%0d pump=%0d ad_pump=%0d push=%0d rd_busy=%0b rd_done=%0b rd_err=%0b wr_busy=%0b wr_done=%0b wr_err=%0b rd_fifo_valid=%0b wr_count=%0d",
                  chip.u_soc_top.u_ascon.u_dma.u_ctrl_fsm.dma_phase,
-                 chip.u_soc_top.u_ascon.u_dma.u_ctrl_fsm.pump_state,
+                 chip.u_soc_top.u_ascon.u_dma.u_ctrl_fsm.payload_buf_count,
                  chip.u_soc_top.u_ascon.u_dma.u_ctrl_fsm.ad_pump_state,
                  chip.u_soc_top.u_ascon.u_dma.u_ctrl_fsm.push_state,
                  chip.u_soc_top.u_ascon.u_dma.rd_busy_w,

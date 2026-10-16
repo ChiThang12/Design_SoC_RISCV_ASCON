@@ -61,7 +61,7 @@ fpga/
 |----------|-----------|---------------------|
 | LUT      | 53,200    | ~15,000–20,000      |
 | FF       | 106,400   | ~8,000–12,000       |
-| BRAM     | 140 × 36Kb | 4 (IMEM 8KB + DMEM 8KB + Cache) |
+| BRAM     | 140 × 36Kb | To be measured after synthesis (DMEM is now 64KB) |
 | DSP48    | 220       | 2–4 (multiplier)    |
 | Clock    | MMCM × 4  | 1 MMCM (125→100MHz) |
 
@@ -97,6 +97,13 @@ fpga/
 
 ## Lưu ý kỹ thuật — PYNQ-Z2 PL
 
+### Clock-gating policy
+`FPGA_TARGET` is defined by `scripts/create_project.tcl`. In this mode
+`clk_core` and `clk_periph` remain the primary 100 MHz clock: no LUT/latch
+clock gate is inferred and all AXI paths stay synchronous. ASIC builds may
+enable the ICG implementation in `clk_buf.v`, but must provide generated-clock
+constraints before sign-off.
+
 ### Clock
 ```tcl
 # PYNQ-Z2 PL clock từ PS: 125MHz trên pin W5
@@ -105,7 +112,7 @@ create_clock -period 8.000 -name clk_pl [get_ports clk_pl_i]
 ```
 
 ### BRAM thay SRAM
-IMEM (8KB) và DMEM (8KB) cần map vào Xilinx BRAM primitive.
+IMEM (8KB) và DMEM (64KB) cần map vào Xilinx BRAM primitive.
 Trong simulation dùng behavioral SRAM; FPGA cần BRAM wrapper với `INIT` file.
 
 ### UART pins (PYNQ-Z2)

@@ -31,7 +31,16 @@ module clk_buf (
     output wire clk_out    // clock ra đến domain
 );
 
-`ifdef SYNTHESIS
+`ifdef FPGA_TARGET
+
+    // Do not synthesize a fabric-generated clock on FPGA.  Vivado can use a
+    // BUFGCE only when the entire clock tree is intentionally designed around
+    // it; this SoC has AXI paths that must remain observable by JTAG/fabric.
+    // FPGA_TARGET therefore keeps one synchronous fabric clock.  The dynamic
+    // enable policy is still available for power analysis and ASIC builds.
+    assign clk_out = clk_in;
+
+`elsif SYNTHESIS
 
     // Trong synthesis: tool sẽ infer ICG cell từ foundry library
     // (tương đương CLKGATETST_X8 của TSMC 28nm)

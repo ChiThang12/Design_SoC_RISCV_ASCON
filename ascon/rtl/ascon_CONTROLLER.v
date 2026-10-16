@@ -60,6 +60,7 @@ module ascon_CONTROLLER #(
     input  wire [127:0] ad_in,
     input  wire         ad_valid,
     input  wire         ad_last,
+    input  wire [6:0]   ad_len,
     input  wire [127:0] data_in,
     input  wire         data_valid,
     input  wire         data_last,
@@ -161,7 +162,7 @@ module ascon_CONTROLLER #(
             ad_last_latched        <= 1'b0;
         end else begin
             // Capture when entering S_AD_LOAD and a block is being absorbed
-            if (state == S_AD_LOAD && ad_valid && extra_pad_block_needed)
+            if (state == S_AD_LOAD && ad_valid && ad_last && ad_len == 7'd16)
                 ad_extra_pad_pending <= 1'b1;
             else if (state == S_AD_PAD_PERM && perm_done)
                 ad_extra_pad_pending <= 1'b0;  // consumed
@@ -175,7 +176,7 @@ module ascon_CONTROLLER #(
                 ad_last_latched <= 1'b0;
 
             // Capture when last data block fills rate exactly
-            if (state == S_DATA_LOAD && data_valid && data_last && extra_pad_block_needed)
+            if (state == S_DATA_LOAD && data_valid && data_last && data_len == 7'd16)
                 data_extra_pad_pending <= 1'b1;
             else if (state == S_DATA_PAD_LOAD)
                 data_extra_pad_pending <= 1'b0;  // consumed
@@ -344,7 +345,7 @@ module ascon_CONTROLLER #(
                     state_load     = 1'b1;
                     data_out_valid = 1'b1;
 
-                    if (data_last && extra_pad_block_needed) begin
+                    if (data_last && data_len == 7'd16) begin
                         // Last block exactly fills rate: need extra pad block + pb
                         perm_rounds   = pb_rounds;
                         perm_start_rc = pb_start_rc;
@@ -360,6 +361,10 @@ module ascon_CONTROLLER #(
                         perm_start    = 1'b1;
                         next_state    = S_DATA_PERM;
                     end
+                end else if (data_last) begin
+                    // An empty payload still absorbs the mandatory padding block.
+                    // data_last=1/data_valid=0 is the stream's zero-length marker.
+                    next_state = S_DATA_PAD_LOAD;
                 end else begin
                     next_state     = S_DATA_LOAD; // wait for valid data
                 end

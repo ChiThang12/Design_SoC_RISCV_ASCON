@@ -33,7 +33,7 @@ IP block thông thường, giao tiếp với CPU và bộ nhớ qua bus trung t�
 │          │ ◄─────────────── │              │ ◄─────────────── │          │
 └──────────┘   ~50–100 ns     └──────────────┘   ~50–100 ns     └──────────┘
                                       ▲
-                                      │ AXI-Lite (control)
+                                      │ AXI4-Full (control)
                                  ┌────┴─────┐
                                  │ CPU Core │
                                  └──────────┘
@@ -155,7 +155,7 @@ Thiết kế sử dụng **2 loại AXI interface** với vai trò khác nhau:
 ```
 ┌─────────────────────────────────────────────────────┐
 │                                                       │
-│   AXI4-Lite (Control Plane)                          │
+│   AXI4-Full (Control Plane)                          │
 │   ├── CPU → ASCON: Ghi lệnh, cấu hình               │
 │   ├── ASCON → CPU: Đọc trạng thái, kết quả          │
 │   ├── Bandwidth thấp, latency không quan trọng       │
@@ -170,7 +170,7 @@ Thiết kế sử dụng **2 loại AXI interface** với vai trò khác nhau:
 └─────────────────────────────────────────────────────┘
 ```
 
-### 3.2 Register Map đề xuất (AXI4-Lite)
+### 3.2 Register Map đề xuất (AXI4-Full)
 
 ```
 Địa chỉ    Tên              R/W   Mô tả
@@ -306,7 +306,7 @@ Memory Map (đề xuất cho SoC với ASCON):
 0x1000_0000 ─ 0x1000_FFFF : On-chip SRAM - 64 KB
   0x1000_0000 ─ 0x1000_0FFF : ASCON Data Buffer - 4 KB
   0x1000_1000 ─ 0x1000_FFFF : General purpose SRAM - 60 KB
-0x4000_0000 ─ 0x4000_00FF : ASCON Control Registers (AXI4-Lite)
+0x4000_0000 ─ 0x4000_00FF : ASCON Control Registers (AXI4-Full)
 0x4000_0100 ─ 0x4000_01FF : DMA Registers
 ```
 
@@ -442,7 +442,7 @@ P_CPU_overhead:   5–10%
 │  → Cải thiện: ~2× throughput khi streaming                     │
 │                                                                  │
 │  Tầng 3 — Interface Level:                                      │
-│  AXI4-Lite Control + Interrupt                                  │
+│  AXI4-Full Control + Interrupt                                  │
 │  → Non-blocking CPU operation                                   │
 │  → Tách biệt control plane và data plane                       │
 │  → Cải thiện: CPU overhead giảm ~80%                          │
@@ -466,7 +466,7 @@ Giai đoạn 1 — ASCON Core (ưu tiên hiện tại):
 
 Giai đoạn 2 — SoC Integration:
   □ Thiết kế SRAM Buffer layout
-  □ Implement AXI4-Lite interface
+  □ Implement AXI4-Full interface
   □ Kết nối ASCON Core với SRAM Buffer
   □ Kiểm tra Near-Memory vs Traditional
 

@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /* ============================================================================
- * DMEM Layout — Data Memory (S1, 8KB tổng)
+ * DMEM Layout — Data Memory (S1, 64KB tổng)
  *
  * Phân vùng SRAM:
  *   0x10000000 – 0x100001B3  g_stream (AsconStream_t, 436 B = 0x1B4)

@@ -40,10 +40,10 @@ module dma_write_engine #(
     input  wire [SNOOP_DATA_WIDTH-1:0]  snoop_resp_data,
 
     // WR FIFO paths
-    input  wire [31:0]                 fifo_dout,
+    input  wire [63:0]                 fifo_dout,
     output reg                         fifo_pop,
     input  wire [$clog2(WR_FIFO_DEPTH):0] fifo_count,
-    input  wire [31:0]                 fifo_fwft_dout,
+    input  wire [63:0]                 fifo_fwft_dout,
     input  wire                        fifo_fwft_valid,
 
     // AXI4 Write Address Channel
@@ -85,13 +85,11 @@ module dma_write_engine #(
         WR_SNP_WAIT = 4'd2,
         WR_ADDR     = 4'd3,
         WR_LOAD_H   = 4'd4,
-        WR_WAIT_POP = 4'd5,
-        WR_DATA_L   = 4'd6,
         WR_BEAT     = 4'd7,
         WR_RESP     = 4'd8;
 
     reg [3:0]            state;
-    reg [31:0]           wdata_hi;
+    wire [63:0]          _unused_fifo_dout = fifo_dout;
     reg [ADDR_WIDTH-1:0] cur_dst_addr;
     reg [28:0]           remaining_beats;
     reg [7:0]            beats_in_burst;
@@ -110,7 +108,7 @@ module dma_write_engine #(
     wire [ADDR_WIDTH-1:0] selected_first_line_addr = {cur_dst_addr[ADDR_WIDTH-1:4], 4'b0000};
     wire [ADDR_WIDTH-1:0] selected_last_line_addr  = {selected_last_byte_addr[ADDR_WIDTH-1:4], 4'b0000};
 
-    wire [31:0] _unused_fifo_dout = fifo_dout;
+
     wire [SNOOP_DATA_WIDTH-1:0] _unused_snoop_resp_data = snoop_resp_data;
     wire _unused_snoop_resp_hit = snoop_resp_hit;
     wire [AXI_ID_WIDTH-1:0] _unused_bid = M_AXI_BID;
@@ -134,7 +132,7 @@ module dma_write_engine #(
             M_AXI_WLAST     <= 1'b0;
             M_AXI_BREADY    <= 1'b0;
             fifo_pop        <= 1'b0;
-            wdata_hi        <= 32'h0;
+
             cur_dst_addr    <= {ADDR_WIDTH{1'b0}};
             remaining_beats <= 29'd0;
             beats_in_burst  <= 8'd0;
@@ -166,7 +164,7 @@ module dma_write_engine #(
                         M_AXI_BREADY  <= 1'b0;
                         M_AXI_WLAST   <= 1'b0;
 
-                        if (remaining_beats > 29'd0 && fifo_count >= 'd2) begin
+                        if (remaining_beats > 29'd0 && fifo_count >= 'd1) begin
                             awlen_reg      <= selected_burst_beats - 8'd1;
                             burst_beats    <= selected_burst_beats;
                             beats_in_burst <= selected_burst_beats;
@@ -214,9 +212,11 @@ module dma_write_engine #(
                         if (M_AXI_AWREADY && M_AXI_AWVALID) begin
                             M_AXI_AWVALID <= 1'b0;
                             if (fifo_fwft_valid) begin
-                                wdata_hi <= fifo_fwft_dout;
-                                fifo_pop <= 1'b1;
-                                state    <= WR_WAIT_POP;
+                                M_AXI_WDATA  <= fifo_fwft_dout;
+                                M_AXI_WVALID <= 1'b1;
+                                M_AXI_WLAST  <= (beats_in_burst == 8'd1);
+                                fifo_pop     <= 1'b1;
+                                state        <= WR_BEAT;
                             end else begin
                                 state <= WR_LOAD_H;
                             end
@@ -226,21 +226,7 @@ module dma_write_engine #(
                     WR_LOAD_H: begin
                         wr_busy <= 1'b1;
                         if (fifo_fwft_valid) begin
-                            wdata_hi <= fifo_fwft_dout;
-                            fifo_pop <= 1'b1;
-                            state    <= WR_WAIT_POP;
-                        end
-                    end
-
-                    WR_WAIT_POP: begin
-                        wr_busy <= 1'b1;
-                        state   <= WR_DATA_L;
-                    end
-
-                    WR_DATA_L: begin
-                        wr_busy <= 1'b1;
-                        if (fifo_fwft_valid) begin
-                            M_AXI_WDATA  <= {fifo_fwft_dout, wdata_hi};
+                            M_AXI_WDATA  <= fifo_fwft_dout;
                             M_AXI_WVALID <= 1'b1;
                             M_AXI_WLAST  <= (beats_in_burst == 8'd1);
                             fifo_pop     <= 1'b1;

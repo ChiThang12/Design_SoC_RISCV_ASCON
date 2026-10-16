@@ -7,7 +7,7 @@ cd "$ROOT"
 if (($#)); then
   SIZES=("$@")
 else
-  SIZES=(256 512 1024)
+  SIZES=(128 256 512 1024)
 fi
 
 COH_CTRL="${COH_CTRL:-3}"
@@ -29,5 +29,6 @@ for size in "${SIZES[@]}"; do
     -DCOH_CTRL_VALUE=${COH_CTRL} \
     -o "${vvp_out}" run_soc_coherent_nofence_sweep.v
   vvp "${vvp_out}" | tee "${log}" >/dev/null
-  rg '^CSV,' "${log}" | sed 's/^CSV,//'
+  grep '^CSV,' "${log}" | sed 's/^CSV,//'
 done
+

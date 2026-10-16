@@ -14,7 +14,7 @@ It is needed to offload complex cryptographic operations from the CPU, significa
 - **Master or Slave:** Acts as both a Slave (for CPU configuration) and a Master (for autonomous DMA data transfers).
 - **Key Capabilities:**
   - **Dual Operation Modes:** Supports CPU-Direct mode (CPU writes data directly) and DMA mode (fetches data automatically from DDR).
-  - **Algorithm Variants:** Supports both ASCON-128 and ASCON-128a (configurable via register).
+  - **Algorithm Profile:** One canonical NIST `Ascon-AEAD128` profile. `MODE[1]` selects encrypt/decrypt; `MODE[0]` is reserved and reads as zero.
   - **Hardware Interrupts:** Generates an `irq` signal upon task completion or error for non-blocking CPU operation.
   - **Burst Transfer Support:** Supports INCR burst from the CPU for fast Key/Nonce loading, and configurable burst lengths for DMA memory access.
   - **Internal Buffering:** Utilizes 64-bit Read FIFOs and 32-bit Write FIFOs in the DMA engine to stream data efficiently.
@@ -59,15 +59,15 @@ This IP provides a comprehensive register map for software configuration. Addres
 
 | Address | Name | Description |
 |--------|------|-------------|
-| `0x000` | `MODE` | [1] Direction: 0=Encrypt, 1=Decrypt.<br>[0] Variant: 0=ASCON-128, 1=ASCON-128a. |
-| `0x004` | `STATUS` | (RO) Sticky bits for: [5] DMA Err, [4] Core Err, [3] DMA Done, [2] DMA Busy, [1] Core Done, [0] Core Busy. |
+| `0x000` | `MODE` | [1] Direction: 0=Encrypt, 1=Decrypt. [0] Reserved, always zero. |
+| `0x004` | `STATUS` | (RO) Busy/done/error bits; [6] is tag mismatch and [7] is watchdog timeout. |
 | `0x00C` | `IRQ_EN` | Enables interrupts: [2] Errors, [1] DMA Done, [0] Core Done. |
 | `0x010` - `0x01C` | `KEY_[0-3]` | 128-bit Encryption/Decryption Key. |
 | `0x020` | `CTRL` | [2] DMA_EN (1=DMA mode, 0=CPU mode), [1] SOFT_RST, [0] START pulse. |
 | `0x024` - `0x030` | `NONCE_[0-3]`| 128-bit Nonce. |
-| `0x034` - `0x038` | `PTEXT_[0-1]`| 64-bit Plaintext input (used in CPU-Direct mode). |
+| `0x034`, `0x038`, `0x068`, `0x06C` | `PTEXT_[0-3]`| One 128-bit CPU-direct input block. |
 | `0x03C` | `DATA_LEN` | Actual byte length of the plaintext/data block. |
-| `0x040` - `0x044` | `CTEXT_[0-1]`| 64-bit Ciphertext output. |
+| `0x040`, `0x044`, `0x070`, `0x074` | `CTEXT_[0-3]`| One 128-bit output block. Decrypt output is released only after tag verification. |
 | `0x048` - `0x054` | `TAG_[0-3]` | 128-bit Authentication Tag output. |
 | `0x100` | `DMA_SRC` | DMA Source Address (Plaintext in memory). |
 | `0x104` | `DMA_DST` | DMA Destination Address (Ciphertext/Tag out in memory). |
@@ -114,7 +114,8 @@ Software typically configures `MODE`, loads the `KEY` and `NONCE` (using standar
 ## 9. Limitations
 
 - **Alignment**: The software driver must ensure that DMA source and destination addresses are correctly aligned to 8-byte boundaries.
-- **DMA Boundaries**: The current Phase 1 DMA relies on single 64-bit (8-byte) blocks internally; large streams require configuring the burst length carefully.
+- **Authenticated decrypt**: DMA decrypt stages up to 8 KiB internally and writes plaintext only after tag verification. A mismatch produces `DMA_ERR` and does not modify the destination.
+- **CPU-direct size**: CPU-direct accepts exactly one data block, 0-16 bytes. Larger payloads use DMA.
 - **S-Box Pipelining**: Currently, `G_SBOX_PIPELINE` is forced to 0 (combinational) as per `ascon_top` parameters, meaning the permutation round timing heavily dictates the Fmax limit.
 - **AXI-Stream**: Streaming over AXI-Stream is removed in this version in favor of direct DMA memory-mapping.
 

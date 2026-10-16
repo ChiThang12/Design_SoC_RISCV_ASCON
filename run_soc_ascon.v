@@ -1,8 +1,10 @@
 `timescale 1ns/1ps
 
 `timescale 1ns/1ps
-`define DEBUG_WDATA                // C1/C2/C3 WDATA trace (LSU→DCache→AXI)
-`define DEBUG_DCACHE               // FLUSH + NC-WRITE trace in dcache_controller
+`ifdef TRACE_SOC
+  `define DEBUG_WDATA              // C1/C2/C3 WDATA trace (LSU→DCache→AXI)
+  `define DEBUG_DCACHE             // FLUSH + NC-WRITE trace in dcache_controller
+`endif
 `include "soc_hs.v"
 
 // ============================================================================
@@ -46,7 +48,9 @@
 `endif
 
 // ── Tuning knobs ──────────────────────────────────────────────────────────────
-`define LOG_LEVEL       2       // 1=key events, 2=AXI detail, 3=every beat
+`ifndef LOG_LEVEL
+  `define LOG_LEVEL     0       // 0=quiet results, 1=key events, 2=AXI detail, 3=every beat
+`endif
 `ifndef TIMEOUT
 `define TIMEOUT         800000  // 1.5M cycles — UART 115200@100MHz ≈ 9680cy/char, FW needs ~100 chars + DMA
 `endif
@@ -56,7 +60,9 @@
 `define DMEM_ROW_WORDS  4
 `define MATCH2_THRESH   20000
 `define MATCH4_THRESH   20000
-`define BAUD_DIV        868     // 115200 baud @ 100 MHz → 1 bit = 868 cy
+`ifndef BAUD_DIV
+  `define BAUD_DIV      868     // 115200 baud @ 100 MHz → 1 bit = 868 cy
+`endif
 // ─────────────────────────────────────────────────────────────────────────────
 
 module run_soc;
@@ -107,7 +113,11 @@ wire wdt_rst_req_w;
 
 assign jtag_tdo_en_w = chip.core_tdo_en; // To preserve the tap
 
-soc_hs #(.SIM_MODE(1), .IMEM_INIT_FILE(`IMEM_INIT_FILE)) chip (
+soc_hs #(
+    .SIM_MODE(1),
+    .IMEM_INIT_FILE(`IMEM_INIT_FILE),
+    .ENABLE_CPU1(0)
+) chip (
     .clk_in      (clk),
     .por_n       (por_n_r),
     .ext_rst_n   (ext_rst_n_r),
@@ -547,12 +557,17 @@ wire [127:0] ascon_ctext_out  = chip.u_soc_top.u_ascon.core_data_out_w;
 wire         ascon_ctext_v    = chip.u_soc_top.u_ascon.core_data_out_valid_w;
 wire [127:0] ascon_tag_out    = chip.u_soc_top.u_ascon.core_tag_out_w;
 wire         ascon_tag_v      = chip.u_soc_top.u_ascon.core_tag_valid_w;
-wire [31:0]  ascon_reg_ctext0 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_0;
-wire [31:0]  ascon_reg_ctext1 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_1;
-wire [31:0]  ascon_reg_tag0   = chip.u_soc_top.u_ascon.u_slave.reg_tag_0;
-wire [31:0]  ascon_reg_tag1   = chip.u_soc_top.u_ascon.u_slave.reg_tag_1;
-wire [31:0]  ascon_reg_tag2   = chip.u_soc_top.u_ascon.u_slave.reg_tag_2;
-wire [31:0]  ascon_reg_tag3   = chip.u_soc_top.u_ascon.u_slave.reg_tag_3;
+wire [127:0] ascon_tag_in     = chip.u_soc_top.u_ascon.core_tag_received;
+// These are debug-monitor taps.  The legacy firmware regression uses context
+// 0; H3-specific tests observe both banks through the register interface.
+wire [31:0]  ascon_reg_ctext0 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_0[0];
+wire [31:0]  ascon_reg_ctext1 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_1[0];
+wire [31:0]  ascon_reg_ctext2 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_2[0];
+wire [31:0]  ascon_reg_ctext3 = chip.u_soc_top.u_ascon.u_slave.reg_ctext_3[0];
+wire [31:0]  ascon_reg_tag0   = chip.u_soc_top.u_ascon.u_slave.reg_tag_0[0];
+wire [31:0]  ascon_reg_tag1   = chip.u_soc_top.u_ascon.u_slave.reg_tag_1[0];
+wire [31:0]  ascon_reg_tag2   = chip.u_soc_top.u_ascon.u_slave.reg_tag_2[0];
+wire [31:0]  ascon_reg_tag3   = chip.u_soc_top.u_ascon.u_slave.reg_tag_3[0];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // [P] LSU Store Buffer  (instance: chip.u_soc_top.u_cpu)
@@ -822,10 +837,12 @@ integer    uart_line_len;
 // ============================================================================
 // Waveform dump
 // ============================================================================
+`ifdef DUMP_SOC
 initial begin
     $dumpfile("waveform_soc.vcd");
     $dumpvars(0, run_soc);
 end
+`endif
 
 // ============================================================================
 // (1) Cycle Counter
@@ -1483,6 +1500,12 @@ always @(posedge clk) begin
             $display("[%6d] [ASCON-IN] KEY   = %032h", cycle_count, ascon_key_in);
             $display("[%6d] [ASCON-IN] NONCE = %032h", cycle_count, ascon_nonce_in);
             $display("[%6d] [ASCON-IN] DATA  = %032h", cycle_count, ascon_data_in);
+            $display("[%6d] [ASCON-IN] AD    = %032h len=%0d valid=%0b", cycle_count,
+                     chip.u_soc_top.u_ascon.core_ad_in,
+                     chip.u_soc_top.u_ascon.core_ad_len_mux,
+                     chip.u_soc_top.u_ascon.core_ad_valid);
+            if (ascon_enc_dec_w)
+                $display("[%6d] [ASCON-IN] TAG   = %032h", cycle_count, ascon_tag_in);
             if (ascon_dma_en_w)
                 $display("[%6d] [ASCON-IN] ptext_0=0x%08h  ptext_1=0x%08h  (DMA)",
                          cycle_count, ascon_ptext_0, ascon_ptext_1);
@@ -1525,6 +1548,8 @@ always @(posedge clk) begin
                      cycle_count, ascon_done_cnt, ascon_status_word);
             $display("[%6d] [ASCON-REG] CTEXT_0=0x%08h  CTEXT_1=0x%08h",
                      cycle_count, ascon_reg_ctext0, ascon_reg_ctext1);
+            $display("[%6d] [ASCON-REG] CTEXT_2=0x%08h  CTEXT_3=0x%08h",
+                     cycle_count, ascon_reg_ctext2, ascon_reg_ctext3);
             $display("[%6d] [ASCON-REG] TAG_0  =0x%08h  TAG_1  =0x%08h",
                      cycle_count, ascon_reg_tag0, ascon_reg_tag1);
             $display("[%6d] [ASCON-REG] TAG_2  =0x%08h  TAG_3  =0x%08h",
@@ -1806,6 +1831,7 @@ initial begin
             #baud_full;
             // Log và lưu
             uart_tx_byte_cnt = uart_tx_byte_cnt + 1;
+`ifdef TRACE_SOC
             if (rx_byte >= 8'h20 && rx_byte <= 8'h7E)
                 $display("[%6d] [UART-TX] char='%s'  (0x%02h)  #%0d  sp=0x%08h",
                          cycle_count, rx_byte, rx_byte, uart_tx_byte_cnt,
@@ -1814,6 +1840,7 @@ initial begin
                 $display("[%6d] [UART-TX] byte=0x%02h  (non-printable)  #%0d  sp=0x%08h",
                          cycle_count, rx_byte, uart_tx_byte_cnt,
                          chip.u_soc_top.u_cpu.register_file.registers[2]);
+`endif
             if (uart_rx_count < 256) begin
                 uart_rx_buf[uart_rx_count] = rx_byte;
                 uart_rx_count = uart_rx_count + 1;
@@ -2074,8 +2101,10 @@ task sb_check;
         for (idx = 0; idx < sb_cnt; idx = idx + 1)
             if (sb_addr[idx] === al && sb_data[idx] !== got) begin
                 sb_errors = sb_errors + 1;
+`ifdef TRACE_SOC
                 $display("[%6d] [ERR-RAW] addr=0x%08h  exp=0x%08h  got=0x%08h",
                          cycle_count, al, sb_data[idx], got);
+`endif
             end
     end
 endtask
@@ -2491,36 +2520,60 @@ task parse_uart_line;
     integer p;
     reg match_pass, match_fail, match_all_pass, match_some_fail;
     begin
-        match_pass      = (uart_line_len >= 6 &&
-                           uart_line_buf[0] == "[" && uart_line_buf[1] == "P" &&
-                           uart_line_buf[2] == "A" && uart_line_buf[3] == "S" &&
-                           uart_line_buf[4] == "S" && uart_line_buf[5] == "]");
-        match_fail      = (uart_line_len >= 6 &&
-                           uart_line_buf[0] == "[" && uart_line_buf[1] == "F" &&
-                           uart_line_buf[2] == "A" && uart_line_buf[3] == "I" &&
-                           uart_line_buf[4] == "L" && uart_line_buf[5] == "]");
-        match_all_pass  = (uart_line_len >= 8 &&
-                           uart_line_buf[0] == "A" && uart_line_buf[1] == "L" &&
-                           uart_line_buf[2] == "L" && uart_line_buf[3] == "_" &&
-                           uart_line_buf[4] == "P" && uart_line_buf[5] == "A" &&
-                           uart_line_buf[6] == "S" && uart_line_buf[7] == "S");
-        match_some_fail = (uart_line_len >= 9 &&
-                           uart_line_buf[0] == "S" && uart_line_buf[1] == "O" &&
-                           uart_line_buf[2] == "M" && uart_line_buf[3] == "E" &&
-                           uart_line_buf[4] == "_" && uart_line_buf[5] == "F" &&
-                           uart_line_buf[6] == "A" && uart_line_buf[7] == "I" &&
-                           uart_line_buf[8] == "L");
+        match_pass = 1'b0;
+        match_fail = 1'b0;
+        match_all_pass = 1'b0;
+        match_some_fail = 1'b0;
+        // Recover protocol markers even when a serial monitor decodes a
+        // leading framing-noise byte before the firmware line.
+        for (p = 0; p < uart_line_len; p = p + 1) begin
+            if (p + 6 <= uart_line_len &&
+                uart_line_buf[p] == "[" && uart_line_buf[p+1] == "P" &&
+                uart_line_buf[p+2] == "A" && uart_line_buf[p+3] == "S" &&
+                uart_line_buf[p+4] == "S" && uart_line_buf[p+5] == "]")
+                match_pass = 1'b1;
+            if (p + 6 <= uart_line_len &&
+                uart_line_buf[p] == "[" && uart_line_buf[p+1] == "F" &&
+                uart_line_buf[p+2] == "A" && uart_line_buf[p+3] == "I" &&
+                uart_line_buf[p+4] == "L" && uart_line_buf[p+5] == "]")
+                match_fail = 1'b1;
+            if (p + 8 <= uart_line_len &&
+                uart_line_buf[p] == "A" && uart_line_buf[p+1] == "L" &&
+                uart_line_buf[p+2] == "L" && uart_line_buf[p+3] == "_" &&
+                uart_line_buf[p+4] == "P" && uart_line_buf[p+5] == "A" &&
+                uart_line_buf[p+6] == "S" && uart_line_buf[p+7] == "S")
+                match_all_pass = 1'b1;
+            if (p + 9 <= uart_line_len &&
+                uart_line_buf[p] == "S" && uart_line_buf[p+1] == "O" &&
+                uart_line_buf[p+2] == "M" && uart_line_buf[p+3] == "E" &&
+                uart_line_buf[p+4] == "_" && uart_line_buf[p+5] == "F" &&
+                uart_line_buf[p+6] == "A" && uart_line_buf[p+7] == "I" &&
+                uart_line_buf[p+8] == "L")
+                match_some_fail = 1'b1;
+        end
 
         if (match_pass) begin
             uart_pass_cnt = uart_pass_cnt + 1;
             $write("[%6d] [TEST-RESULT] *** PASS #%0d *** : ", cycle_count, uart_pass_cnt);
             for (p = 0; p < uart_line_len; p = p + 1) $write("%s", uart_line_buf[p]);
             $display("");
+`ifdef STOP_ON_UART_RESULT
+            program_done = 1;
+            print_report("PASS from firmware");
+            #(CLK_PERIOD * 4);
+            $finish(0);
+`endif
         end else if (match_fail) begin
             uart_fail_cnt = uart_fail_cnt + 1;
             $write("[%6d] [TEST-RESULT] *** FAIL #%0d *** : ", cycle_count, uart_fail_cnt);
             for (p = 0; p < uart_line_len; p = p + 1) $write("%s", uart_line_buf[p]);
             $display("");
+`ifdef STOP_ON_UART_RESULT
+            program_done = 1;
+            print_report("FAIL from firmware");
+            #(CLK_PERIOD * 4);
+            $finish(1);
+`endif
         end else if (match_all_pass) begin
             uart_all_pass = 1'b1;
             $write("[%6d] [RESULT] ", cycle_count);
