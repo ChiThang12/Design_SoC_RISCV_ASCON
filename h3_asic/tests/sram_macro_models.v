@@ -18,6 +18,19 @@ module TLATNCAX2 (
     assign ECK = CK & e_latched;
 endmodule
 
+// Test-enable version used by the CPU-only Stage-B gate.
+module TLATNTSCAX2 (
+    input  wire CK,
+    input  wire E,
+    input  wire SE,
+    output wire ECK
+);
+    reg e_latched = 1'b0;
+    always @(CK or E or SE)
+        if (!CK) e_latched <= E | SE;
+    assign ECK = CK & e_latched;
+endmodule
+
 module MEM1_256X32 (
     input wire CK, input wire CE, input wire WE, input wire [7:0] A,
     input wire [31:0] D, output wire [31:0] Q

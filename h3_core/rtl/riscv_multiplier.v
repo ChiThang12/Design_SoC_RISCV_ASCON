@@ -77,16 +77,13 @@ module riscv_multiplier (
             operand_a_e1_q <= 33'b0;
             operand_b_e1_q <= 33'b0;
             mulhi_sel_e1_q <= 1'b0;
-        end else if (!hold_i) begin
-            if (mul_valid_i) begin
-                operand_a_e1_q <= operand_a_r;
-                operand_b_e1_q <= operand_b_r;
-                mulhi_sel_e1_q <= (mul_op_i != 2'b00);
-            end else begin
-                operand_a_e1_q <= 33'b0;
-                operand_b_e1_q <= 33'b0;
-                mulhi_sel_e1_q <= 1'b0;
-            end
+        end else if (!hold_i && mul_valid_i) begin
+            // Keep E1 stable outside a real multiply. Besides avoiding the
+            // post-operation transition back to zero, this exposes a clean
+            // register enable for later power-aware synthesis/ICG inference.
+            operand_a_e1_q <= operand_a_r;
+            operand_b_e1_q <= operand_b_r;
+            mulhi_sel_e1_q <= (mul_op_i != 2'b00);
         end
     end
 

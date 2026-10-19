@@ -1,8 +1,8 @@
 # H3 AON and clock-gating architecture review
 
-Date: 2026-10-14 (ICT)
+Date: 2026-10-14, updated 2026-10-16 (ICT)
 
-Status: **architecture discussion; no RTL implementation released**
+Status: **Stage-A AON/reset/wake integration released; ICG/CDC still open**
 
 ## Current H3 reality
 
@@ -10,10 +10,12 @@ The ASIC top `h3_core/rtl/h3_soc_top.v` is currently a single-clock design.
 CPU, caches, crossbar, ASCON/DMA, SRAM wrappers, CLINT, UART and the power
 monitor all receive top-level `clk`.
 
-`uart_top` contains an AON start-bit detector, but the active H3 integration
-connects `clk_aon=clk`, `aon_rst_n=fabric_rst_n`, leaves `wake_ack` open and
-does not consume `uart_wake_req`.  Therefore H3 does not currently have a
-functional independent AON/wake handshake or a gated peripheral clock.
+`uart_top` contains an AON start-bit detector. Stage A now connects it to
+`h3_aon_clock_reset_ctrl`: `aon_rst_n` is independent from software reset,
+`uart_wake_req` is acknowledged once, and request/ack/pending state is exposed
+at `h3_soc_top` for trace. Both `clk_aon` and `clk_cpu` are still deliberately
+equal to the top-level clock, so this is a same-clock handshake integration,
+not asynchronous CDC closure or a gated peripheral clock.
 
 The older repository-level `clk_reset_ctrl` implements useful concepts:
 
@@ -64,6 +66,10 @@ would either stop the accelerator or keep the entire CPU clock tree running.
 Port the reset/AON/wake structure into H3 but bypass every gate.  Prove reset,
 boot, UART packets, KAT, DMA, tamper fail-closed and WFI wake behavior.  This
 separates functional integration risk from clock-gating risk.
+
+**Status: accepted for same-clock reset/wake integration.** Server Xcelium
+`xrun_pre_cdc_20261016_221104` passes 17/17 groups. See
+[`H3_AON_STAGEA_INTEGRATION_20261016.md`](H3_AON_STAGEA_INTEGRATION_20261016.md).
 
 ### Stage B — CPU-only coarse ICG
 

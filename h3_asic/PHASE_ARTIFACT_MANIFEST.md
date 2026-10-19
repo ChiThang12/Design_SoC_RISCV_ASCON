@@ -1,6 +1,6 @@
 # H3 ASIC Seven-Phase Roadmap: Stable Throughput + Low Power
 
-Last updated: 2026-10-15 22:35 ICT
+Last updated: 2026-10-16 21:58 ICT
 
 This is the ASIC evidence track for canonical `h3_soc_top`. It is separate
 from FPGA board phases and their power claims. The two equal objectives are:
@@ -39,13 +39,72 @@ JALR fast-path v3 completes with WNS `+13.7 ps`: CPU/JALR is no longer
 critical, but the bottleneck moves to context-selected `ad_len` through DMA
 beat arithmetic and counter feedback. V3 still fails the `+0.3 ns` margin gate.
 
-The active next timing candidate is `dma_cfg_snapshot_v4`. It captures AD
-transaction geometry at `dma_start`, eliminating the context mux and length
-rounding arithmetic from in-flight DMA counter feedback. Xcelium preserves
-the 1,158-cycle DMA result at 250 MHz and matched ECO/PERF profiles pass. Its
-Genus characterization is pending; see
-`reports/H3_CPU_250MHZ_POWER_CDC_PLAN_20261015.md`. The current H3 remains a
-single-clock design, so this candidate does not claim CDC closure.
+DMA configuration-snapshot v4 completed but is rejected for 250-MHz PD. It
+moves the worst path out of DMA, but WNS is only `+3.2 ps`, max-transition
+violations rise to 364, and matched Joules dynamic energy is `0.403933 uJ`,
+about 0.161% above v1.
+
+Multiplier-enable v5 completes with WNS `+25.3 ps`, improving v4 by `22.1 ps`
+and moving the critical path out of CPU/multiplier into DMA ATU-to-AXI read
+address generation. It still fails the required `+0.3 ns` margin and is not a
+PD master. Its RTL is retained. The next isolated candidate is ATU source
+snapshot v6, which captures the translated payload source on `dma_start` and
+cuts the new path without adding a cycle. Verilator, 250-MHz DMA and the full
+14-group Xcelium regression pass; DMA remains 1,158 cycles. V6 Genus completes
+with WNS `+37.3 ps`, improves transition violations from 369 to 257 and removes
+the ATU path, but still fails the `+0.3 ns` margin. The new worst path is CPU
+WB forwarding through unsigned branch comparison to the IFU PC. See
+[`reports/H3_250MHZ_MUL_ENABLE_V5_RESULT_20261016.md`](reports/H3_250MHZ_MUL_ENABLE_V5_RESULT_20261016.md)
+and
+[`reports/H3_250MHZ_ATU_SNAPSHOT_V6_RESULT_20261016.md`](reports/H3_250MHZ_ATU_SNAPSHOT_V6_RESULT_20261016.md).
+Branch-compare v7 is now implemented, has passed all pre-Genus gates, and its
+Genus/Joules result is complete. It
+compares forwarded `rs1`/`rs2` directly for BEQ/BNE/BLT/BGE/BLTU/BGEU and
+bypasses unrelated ALU operand selectors without changing pipeline stages,
+redirect or flush. Directed Xcelium passes 13/13 cases with MEM/WB forwarding
+plus a load-use branch; the consolidated server regression passes 15/15
+groups; the 250-MHz 1-KiB DMA window remains 1,158 cycles; and a matching
+power VCD is preserved. V7 Genus returns WNS `+44.4 ps`, TNS `0`, and moves
+the critical path from branch redirect to ALU SUB → EX/MEM. Per PD direction,
+this is sufficient to stop timing-only RTL work and begin power/dataflow work.
+Matched Joules gives `0.404140 uJ` dynamic energy per 1-KiB transaction;
+the main active-DMA RTL hotspot is now the 64/128-entry DMA FIFOs, not CPU
+branch logic. See
+[`reports/H3_250MHZ_BRANCH_COMPARE_V7_RESULT_20261016.md`](reports/H3_250MHZ_BRANCH_COMPARE_V7_RESULT_20261016.md).
+The current H3 remains single-clock, so v5--v7 do not claim CDC closure.
+
+DMA SRAM-FIFO v8 has completed as a measured Phase-4 low-power candidate. It replaces
+the 64/128-entry DMA FIFO register arrays with four explicit
+`MEM2_512X32` macros while preserving FWFT and simultaneous push/pop. Whole-SoC
+lint, directed behavioral/macro tests, 250-MHz firmware DMA and the expanded
+server regression pass; the active window remains exactly 1,158 cycles and
+DMA stress remains 7/7 through 8 KiB. The consolidated regression is now
+16/16 groups. It maps 76 SRAM macros and 40 ICGs, preserves WNS `+44.4 ps`
+and lowers matched SoC dynamic energy 1.292%, but increases local FIFO dynamic
+19.44% and area 1.3515% because 512-word macros are oversized. V8 is retained
+as evidence, not promoted as the main low-power architecture. See
+[`reports/H3_DMA_SRAM_FIFO_V8_RESULT_20261016.md`](reports/H3_DMA_SRAM_FIFO_V8_RESULT_20261016.md).
+
+Stage-A AON/reset/wake is now integrated in canonical `h3_soc_top`: the UART
+start-bit detector drives a retained wake request, the H3-local controller
+returns one acknowledgement pulse, AON reset is independent of software reset,
+and request/ack/pending/reset trace ports are available. Both clocks remain
+intentionally bypassed (`clk_aon == clk_cpu == clk`), so no power claim or CDC
+claim is made. Local directed controller, real top-level UART-edge wake, and
+full-SoC KAT tests pass; server Xcelium
+`xrun_pre_cdc_20261016_221104` passes 17/17 groups with the Stage-A integration
+included. See [`reports/H3_AON_STAGEA_INTEGRATION_20261016.md`](reports/H3_AON_STAGEA_INTEGRATION_20261016.md).
+
+The consolidated server Xcelium pre-CDC gate previously passed all 16 test groups:
+14 canonical-H3 groups plus the standalone `clk_reset_ctrl` group. The H3
+coverage includes firmware KAT/DMA/UART, 74 NIST boundary cases, DMA stress,
+CPU control-flow/WFI, directed v7 conditional branches, power control, SRAM
+macro behavior and multiplier-enable v5. The standalone AON/ICG/reset block
+passes 68/68 checks. This closes the
+pre-CDC simulation gate only; it does not close CDC because the block is not
+yet instantiated in `h3_soc_top`, whose UART AON pins and functional blocks
+still use the same top-level `clk`. See
+[`reports/H3_XCELIUM_PRE_CDC_REGRESSION_20261016.md`](reports/H3_XCELIUM_PRE_CDC_REGRESSION_20261016.md).
 
 The complete pre-Genus audit is recorded in
 [`reports/H3_200MHZ_SOC_PREGENUS_AUDIT_20261015.md`](reports/H3_200MHZ_SOC_PREGENUS_AUDIT_20261015.md).
@@ -83,13 +142,23 @@ post-route evidence does not yet exist. See
 
 | Phase | Objective and acceptance gate | Current status |
 | --- | --- | --- |
-| 0 | **Functional foundation.** Canonical RTL regression passes ASCON KAT/boundaries, DMA 1--8 KiB, context isolation, fail-closed decrypt, UART/boot, and macro-wrapper behavior. | **CLOSED** for RTL simulation evidence. |
+| 0 | **Functional foundation.** Canonical RTL regression passes ASCON KAT/boundaries, DMA 1--8 KiB, context isolation, fail-closed decrypt, UART/boot, and macro-wrapper behavior. | **CLOSED for single-clock evidence.** Server Xcelium `xrun_pre_cdc_20261016_221104`: 17/17 groups PASS, including real-top Stage-A AON UART wake and standalone AON/ICG/reset checks. Integrated multi-clock CDC remains open. |
 | 1 | **Technology and memory readiness.** Select max/min Liberty, LEF, QRC, voltage/corners, and verified SRAM wrapper mapping. Macro logical mapping, Liberty timing/power view, and LEF physical geometry/pins must agree before PnR. | **PARTIAL; SIGNAL PIN/GEOMETRY PASS, POWER VIEWS FAIL SIGNOFF QUALITY.** Liberty bus widths/directions agree with LEF signal pins and geometry. Vendor metadata incorrectly declares `memory().address_width=10` for the 9-bit `MEM2_512X32` and 12-bit `MEM2_4096X32`; imported binding must be checked. All SRAM max/min files are byte-identical at `1.08 V / 125 C`, lack sleep/retention pins, and assign exactly `100 mW` leakage per macro. Characterized power views and post-route QRC extraction remain open. |
 | 2 | **Constraint and measurement contract.** Define clock, IO/reset assumptions, cycle-counter windows, throughput formula, ECO/PERF workload schedule, SAIF/VCD scope, and power observation window. Timing lint must have no unexplained endpoint/exception issue. | **PARTIAL, 200-MHz PRE-LAYOUT CONTRACT DEFINED.** Candidate SDC is 5.000 ns with 0.100-ns uncertainty and matched baseline IO assumptions. Active-DMA contract is 1,158 cycles; throughput is `1.41485 Gbit/s`. A matching 5-ns Xcelium VCD exists with a `5.795 us` trimmed interval. Post-route clock/IO assumptions and power normalization remain open. |
 | 3 | **Macro synthesis baseline.** Produce reproducible Genus netlist, reports, macro counts, area, setup/hold/DRC review, and baseline vectorless estimate. It is a screening artifact, not a final power result. | **CLOSED as a baseline.** Run `h3_syn_20261013_202839`: 100 MHz setup WNS +0.5114 ns, TNS 0, explicit SRAM macros, reports/netlist/Innovus DB exported. |
-| 4 | **RTL + power-first optimization for stable throughput.** Use Joules hierarchy/activity to locate waste, make one RTL low-power change at a time, preserve the existing baseline interface and retain throughput-cycle evidence. | **200 MHz ACCEPTED; 250 MHz v4 PENDING.** V1/v2/v3 have only `+6.4/+0.6/+13.7 ps` WNS. V3 removes CPU/JALR as bottleneck; DMA configuration-snapshot v4 passes Xcelium and awaits user-run Genus. |
-| 5 | **Post-route high-throughput and low-power evidence.** Complete route, post-route STA and SPEF. Run identical ECO/PERF secure packet workloads with matched SAIF/VCD. Report dynamic, leakage, total power, energy/packet, throughput and timing separately. | **5A ACCEPTED AT 200 MHz; 250-MHz v1/v2 SCREEN COMPLETE; 5B HELD FOR CANDIDATE SELECTION.** V2 dynamic energy is `0.403380 uJ`, 0.024% worse than v1. Innovus waits for the v3 timing decision, otherwise uses the accepted 200-MHz DB. |
+| 4 | **RTL + power-first optimization for stable throughput.** Use Joules hierarchy/activity to locate waste, make one RTL low-power change at a time, preserve the existing baseline interface and retain throughput-cycle evidence. | **V7 TIMING REFERENCE; V8 EVALUATED.** V8 preserves 1,158 cycles and WNS `+44.4 ps`, eliminates 22k FIFO-register leaf cells and reduces SoC dynamic 1.292%, but oversized macros raise FIFO dynamic 19.44% and reported area 1.3515%. Retain evidence; do not make it the low-power master. |
+| 5 | **Post-route high-throughput and low-power evidence.** Complete route, post-route STA and SPEF. Run identical ECO/PERF secure packet workloads with matched SAIF/VCD. Report dynamic, leakage, total power, energy/packet, throughput and timing separately. | **5A V7/V8 ACTIVE-DMA COMPARISON COMPLETE.** V8 dynamic energy is `0.398919 uJ` per 1-KiB transaction versus v7 `0.404140 uJ`, but the reported +0.4 W macro leakage is placeholder collateral. Next active-power work must seek a capacity-matched macro or reduce DMA data movement; idle AON remains separate. |
 | 6 | **Final claim package.** Reproducible archive for baseline and accepted optimization: RTL revision, scripts, PDK/PVT provenance, activity, reports, waveforms, timing/area/power tables, throughput formula, and limitations. | **PARTIAL.** Provenance/report structure and first baseline summary exist; final post-route and matched-workload evidence is missing. |
+
+### Item 11 — AON/clock-domain integration: STAGE A RTL COMPLETE
+
+The standalone concepts are now integrated into `h3_soc_top` as a same-clock
+Stage-A controller and accepted by server Xcelium (17/17 groups). Do not claim CDC closure: a later candidate
+must define CPU/performance, peripheral and AON domains; use
+synchronizers/handshakes/asynchronous FIFOs as appropriate; synchronize reset
+release per domain; and pass asynchronous-clock Xcelium plus structural CDC/RDC
+review. Only after those gates should a multi-clock Genus SDC/database be
+requested.
 
 ## Phase execution detail
 
@@ -171,6 +240,12 @@ It is not the low-power result because memory leakage contributes approximately
 > Genus or `iverilog` autonomously.
 
 #### Immediate work queue (do in this order)
+
+0. **Close the isolated v8 SRAM-FIFO experiment.** It maps 76 macros/40 ICGs,
+   has WNS `+44.4 ps`, no unresolved modules and matched dynamic energy
+   `0.398919 uJ`; retain its evidence but keep v7 as the PD/timing reference.
+   The next active-power candidate needs a capacity-matched macro or less DMA
+   data movement, not another FIFO-depth change.
 
 1. **Preserve the accepted ICG reference.** Keep
    `h3_sram_port_icg_20261014_190326`, its 72-macro/32-ICG netlist, reports,
@@ -392,11 +467,46 @@ The completed macro baseline is documented in
 
 The AON/clock-gating architecture review is documented in
 [`reports/H3_AON_CLOCK_GATING_ARCH_REVIEW_20261014.md`](reports/H3_AON_CLOCK_GATING_ARCH_REVIEW_20261014.md).
-The active H3 top is still single-clock; the draft inferred-ICG run is on hold
-until the CPU/crypto/peripheral/AON partition and wake handshake are agreed.
+The active H3 top has Stage-A AON reset/wake plumbing but is still single-clock;
+the draft inferred-ICG run remains on hold until CPU quiescence, CPU wake and
+the CPU/crypto/peripheral/AON partition are verified.
 This does not block the current SRAM-port ICG candidate: it gates only a macro
 port when that same port CE is inactive and creates no architectural clock
 domain or wake protocol.
+
+CPU-only ICG Stage B is now implemented as an explicit, default-off candidate.
+It gates only CPU0 after WFI plus verified canonical bus quiescence; it does
+not gate ASCON/DMA/UART/fabric. A directed test found and corrected an early
+wake-release bug using gate/wake trace signals. Server Xcelium
+`xrun_pre_cdc_20261016_223158` passes 19/19, including the full UART/context/
+ECO firmware workload with ICG enabled; it also caught and corrected a
+default-off UART ECO compatibility issue. Matched idle VCD/wake-latency,
+generated-clock SDC and CDC/RDC review remain required before any user-run
+Genus candidate. See
+[`reports/H3_CPU_ICG_STAGEB_PREGENUS_20261016.md`](reports/H3_CPU_ICG_STAGEB_PREGENUS_20261016.md).
+
+The idle measurement and synthesis collateral are now ready: server Xcelium
+`xrun_pre_cdc_20261017_075812` passes 19/19, and the 50,000-cycle full-SoC
+ECO/WFI gate/wake VCD is at `h3_asic/work/xrun_activity/h3_cpu_icg_idle.vcd`.
+The user-run CPU-ICG Genus result `h3_250mhz_cpu_icg_stageb_20261017_081231`
+is structurally valid: one `TLATNTSCAX2` is mapped, CPU0 uses `clk_cpu`, WNS
+is `+18.9 ps`, TNS is zero and no setup path violates at 250 MHz. It consumes
+only `+161.246 um2` total area versus v8, but loses 25.5 ps timing margin, so
+The latest CPU-ICG Stage-B run is the canonical PD handoff under the project
+rule that positive WNS is sufficient for PD ownership. Joules idle screening
+also completes:
+CPU0 dynamic is `26.275 uW`, CPU ICG dynamic is `0.401 uW`, and whole-design
+dynamic is `28.099 mW`. The reported `7.62813 W` total is 99.63% placeholder
+SRAM leakage, not an ASIC power claim. The identical ungated 500-us idle VCD
+passes Xcelium and its matching Genus/Joules flow is complete. The gated CPU
+lowers CPU0 dynamic `1.468107 -> 0.026274 mW` (`-98.2103%`) and SoC dynamic
+`29.540688 -> 28.098659 mW` (`-4.8815%`), saving `0.721015 uJ` in the matched
+500-us idle window. Keep the CPU ICG as the accepted idle-energy feature; do
+not conflate either idle result with active-DMA power. A fresh Stage-B active
+DMA Xcelium/Joules run preserves 1,158 cycles / `1.768566 Gbit/s` and reports
+`89.660390 mW` dynamic, `0.415666 uJ` per 1-KiB packet. Freeze RTL and Genus
+optimization; proceed to PD CTS/route/SPEF and characterized SRAM power. See
+[`reports/H3_FINAL_ICG_POWER_PERF_FREEZE_20261017.md`](reports/H3_FINAL_ICG_POWER_PERF_FREEZE_20261017.md).
 
 ```text
 top              h3_soc_top

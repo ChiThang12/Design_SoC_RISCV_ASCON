@@ -281,7 +281,7 @@ module riscv_cpu_core #(
 
     wire [31:0] alu_in1, alu_in2, alu_in2_pre_mux, alu_in1_forwarded;
     wire [31:0] alu_result_ex;
-    wire zero_flag_ex, less_than_ex, less_than_u_ex;
+    wire branch_equal_ex, branch_less_than_ex, branch_less_than_u_ex;
     wire branch_taken_ex;
     wire [31:0] target_pc_ex;
     wire [31:0] branch_target_ex;
@@ -605,6 +605,16 @@ module riscv_cpu_core #(
                                ({32{fwd_b_wb}}   & write_back_data_wb) |
                                ({32{fwd_b_none}} & read_data2_ex);
 
+    // Branches always compare forwarded rs1 against forwarded rs2. Bypass the
+    // general ALU operand muxes, which also select immediates, LUI/AUIPC and
+    // individual WB result classes. This keeps branch latency unchanged while
+    // removing those unrelated selectors from the compare-to-PC redirect path.
+    wire signed [31:0] branch_lhs_signed = $signed(alu_in1_forwarded);
+    wire signed [31:0] branch_rhs_signed = $signed(alu_in2_pre_mux);
+    assign branch_equal_ex       = (alu_in1_forwarded == alu_in2_pre_mux);
+    assign branch_less_than_ex   = (branch_lhs_signed < branch_rhs_signed);
+    assign branch_less_than_u_ex = (alu_in1_forwarded < alu_in2_pre_mux);
+
     wire is_lui_ex      = (opcode_ex == 7'b0110111);
     wire is_auipc_ex    = (opcode_ex == 7'b0010111);
     wire not_lui_auipc  = !is_lui_ex && !is_auipc_ex;
@@ -655,14 +665,14 @@ module riscv_cpu_core #(
         .in1        (alu_in1),     .in2        (alu_in2),
         .alu_control(alu_control_ex),
         .alu_result (alu_result_ex),
-        .zero_flag  (zero_flag_ex),
-        .less_than  (less_than_ex), .less_than_u(less_than_u_ex)
+        .zero_flag  (),
+        .less_than  (), .less_than_u()
     );
 
     branch_logic branch_unit (
         .branch     (branch_ex),    .funct3     (funct3_ex),
-        .zero_flag  (zero_flag_ex), .less_than  (less_than_ex),
-        .less_than_u(less_than_u_ex), .taken    (branch_taken_ex)
+        .zero_flag  (branch_equal_ex), .less_than  (branch_less_than_ex),
+        .less_than_u(branch_less_than_u_ex), .taken(branch_taken_ex)
     );
 
     // =========================================================================
@@ -678,10 +688,11 @@ module riscv_cpu_core #(
     wire [1:0]  mul_op_ex  = (alu_control_ex == ALU_MULH_CODE) ? 2'b01 : 2'b00;
     // mul_valid_ex uses mul_hold (not stall_any) so E1 fires on cycle N even
     // though mul_ex_stall=1 makes stall_any=1 on that cycle.
-    // [FIX-MUL-VALID] Allow E1 to fire during mul_ex_stall_wire cycle even if
-    // flush_id_ex_final=1: mul_result_stall inserts NOP for the NEXT instruction
-    // but must not prevent MUL itself from dispatching to the multiplier E1 stage.
-    wire        mul_valid_ex = is_mul_ex & !mul_hold & !(flush_id_ex_final & !mul_ex_stall_wire);
+    // ID/EX flushes squash the younger instruction; they must not feed back
+    // through branch/hazard logic and suppress the MUL already resident in EX.
+    // Qualifying dispatch only with the multiplier hold removes that false
+    // control path from EX/MEM forwarding through branch resolution to E1.
+    wire        mul_valid_ex = is_mul_ex & !mul_hold;
 
     riscv_multiplier multiplier_unit (
         .clk_i            (clk),
