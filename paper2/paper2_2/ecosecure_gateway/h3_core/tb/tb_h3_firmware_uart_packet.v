@@ -34,6 +34,9 @@ module tb_h3_firmware_uart_packet;
 
     h3_soc_top #(
         .ENABLE_CPU1(0), .SIM_MODE(1),
+`ifdef H3_ENABLE_CPU_WFI_ICG
+        .ENABLE_CPU_WFI_ICG(1),
+`endif
 `ifdef H3_UART_BOARD_TIMING
         .MTIME_TICK_DIV(20), .UART_BAUD_DIV(16'd174),
 `else
@@ -184,8 +187,16 @@ module tb_h3_firmware_uart_packet;
         expect_uart_byte("S"); expect_uart_byte("S"); expect_uart_byte(8'h0d); expect_uart_byte(8'h0a);
 
         #1000;
-        if (dut.cpu_wfi_o !== 1'b1)
+        if (dut.cpu_wfi_o !== 1'b1) begin
+`ifdef H3_ENABLE_CPU_WFI_ICG
+            $display("ICG UART diagnostic: wfi=%b gate_req=%b clk_en=%b wake=%b pending=%b uart_req=%b rx_pending=%b pc=%h imem_pending=%b dcache_req=%b",
+                     dut.cpu_wfi_o, dut.cpu_gate_request_o, dut.cpu_clock_enabled_o,
+                     dut.cpu_wake_event, dut.aon_wake_pending_o, dut.aon_wake_req_o,
+                     dut.uart_rx_pending, dut.u_cpu0.pc_if, dut.direct_imem_req,
+                     dut.cpu0_dcache_req);
+`endif
             $fatal(1, "firmware did not enter WFI while UART RX FIFO was empty");
+        end
 
 `ifdef H3_POWER_PROFILE_ONLY
 `ifdef H3_POWER_PROFILE_PERF
@@ -202,6 +213,39 @@ module tb_h3_firmware_uart_packet;
 `endif
         // Identical quiet observation window before the secure packet.
         repeat (1000) @(posedge clk);
+`ifdef H3_ICG_IDLE_ONLY
+`ifdef H3_POWER_DUMP
+        wait (power_window_done === 1'b1);
+`endif
+        if (dut.cpu_wfi_o !== 1'b1 || dut.cpu_gate_request_o !== 1'b1 ||
+            dut.cpu_clock_enabled_o !== 1'b0) begin
+            $display("ICG idle diagnostic: wfi=%b gate_req=%b clk_en=%b wake=%b imem_pending=%b dcache_req=%b pc=%h",
+                     dut.cpu_wfi_o, dut.cpu_gate_request_o, dut.cpu_clock_enabled_o,
+                     dut.cpu_wake_event, dut.direct_imem_req, dut.cpu0_dcache_req,
+                     dut.u_cpu0.pc_if);
+            $fatal(1, "ICG idle profile did not hold CPU in gated WFI");
+        end
+        $display("[PASS] CPU ICG idle-only power profile");
+        $finish;
+`elsif H3_UNGATED_IDLE_ONLY
+`ifdef H3_POWER_DUMP
+        wait (power_window_done === 1'b1);
+`endif
+        // Matched reference for CPU-ICG power measurement: WFI is reached
+        // with identical firmware/window, but the architectural CPU-gate
+        // feature is deliberately disabled. The ICG cell remains in RTL and
+        // is permanently enabled, isolating the benefit of stopped CPU clock.
+        if (dut.cpu_wfi_o !== 1'b1 || dut.cpu_gate_request_o !== 1'b0 ||
+            dut.cpu_clock_enabled_o !== 1'b1) begin
+            $display("Ungated idle diagnostic: wfi=%b gate_req=%b clk_en=%b wake=%b imem_pending=%b dcache_req=%b pc=%h",
+                     dut.cpu_wfi_o, dut.cpu_gate_request_o, dut.cpu_clock_enabled_o,
+                     dut.cpu_wake_event, dut.direct_imem_req, dut.cpu0_dcache_req,
+                     dut.u_cpu0.pc_if);
+            $fatal(1, "ungated idle reference did not hold CPU in WFI with clock enabled");
+        end
+        $display("[PASS] CPU ungated idle-reference power profile");
+        $finish;
+`endif
 `endif
 
         request_crc = 16'hffff;
@@ -446,8 +490,16 @@ module tb_h3_firmware_uart_packet;
         if (dut.power_eco_mode !== 1'b1)
             $fatal(1, "POWER_MODE packet did not restore ECO");
         repeat (20) @(posedge clk);
-        if (dut.cpu_wfi_o !== 1'b1)
+        if (dut.cpu_wfi_o !== 1'b1) begin
+`ifdef H3_ENABLE_CPU_WFI_ICG
+            $display("ICG UART diagnostic: wfi=%b gate_req=%b clk_en=%b wake=%b pending=%b uart_req=%b rx_pending=%b pc=%h imem_pending=%b dcache_req=%b",
+                     dut.cpu_wfi_o, dut.cpu_gate_request_o, dut.cpu_clock_enabled_o,
+                     dut.cpu_wake_event, dut.aon_wake_pending_o, dut.aon_wake_req_o,
+                     dut.uart_rx_pending, dut.u_cpu0.pc_if, dut.direct_imem_req,
+                     dut.cpu0_dcache_req);
+`endif
             $fatal(1, "ECO mode did not enter WFI while UART RX FIFO was empty");
+        end
 
         // Stream 2 maps to physical context 1 and therefore the second key.
         request_crc = 16'hffff;
@@ -528,10 +580,16 @@ module tb_h3_firmware_uart_packet;
 
 `ifdef H3_POWER_DUMP
     initial begin
+`ifdef H3_ICG_IDLE_ONLY
+        $dumpfile("h3_asic/work/xrun_activity/h3_cpu_icg_idle.vcd");
+`elsif H3_UNGATED_IDLE_ONLY
+        $dumpfile("h3_asic/work/xrun_activity/h3_cpu_ungated_idle.vcd");
+`else
 `ifdef H3_POWER_PROFILE_PERF
         $dumpfile("h3_asic/work/xrun_activity/h3_power_perf.vcd");
 `else
         $dumpfile("h3_asic/work/xrun_activity/h3_power_eco.vcd");
+`endif
 `endif
         $dumpvars(0, dut);
         $dumpoff;

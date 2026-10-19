@@ -19,6 +19,7 @@ set SYN [e H3_SYN_EFFORT low]; set MAP [e H3_MAP_EFFORT $SYN]; set OPT [e H3_OPT
 # expanding H3's large behavioral IMEM/DMEM/cache arrays into standard cells.
 # Set H3_ENABLE_MACROS=0 only for the deliberately slow inferred-memory study.
 set CPUS [e H3_GENUS_LOCAL_CPUS 1]; set MACRO [b H3_ENABLE_MACROS true]; set CG [b H3_ENABLE_CLOCK_GATING false]
+set RTL_DEFINES [e H3_RTL_DEFINES ""]
 set PDK [e H3_PDK_ROOT "/home/thangdtc.23ce/synthesis_cnx_vku/LIBS"]
 set LS [e H3_LIB_SLOW [file join $PDK gsclib045 timing slow_vdd1v2_basicCells.lib]]
 set LF [e H3_LIB_FAST [file join $PDK gsclib045 timing fast_vdd1v2_basicCells.lib]]
@@ -51,11 +52,14 @@ set_attribute power_library min [find /libraries -library_domain max]; set_attri
 set_attribute lef_library $LEF; set_attribute qrc_tech_file $Q; done library_setup
 proc read_fl {f root} {set h [open $f r]; set a {}; while {[gets $h l]>=0} {set l [string trim $l]; if {$l eq "" || [string match "#*" $l]} {continue}; if {[file pathtype $l] eq "absolute"} {set x [file normalize $l]} else {set x [file normalize [file join $root $l]]}; if {![file exists $x]} {close $h; error "Missing RTL $x"}; lappend a $x}; close $h; return $a}
 stage read_hdl
-if {$MACRO} {
+set HDL_DEFINES {}
+if {$MACRO} {lappend HDL_DEFINES ASIC_SRAM_MACRO}
+foreach d $RTL_DEFINES {if {$d ne ""} {lappend HDL_DEFINES $d}}
+if {[llength $HDL_DEFINES] > 0} {
     # Do not elaborate the large behavioral IMEM/DMEM/cache arrays into
     # standard-cell logic.  The wrapper modules then instantiate the PDK SRAM
     # macros explicitly, which is the intended ASIC/low-power implementation.
-    read_hdl -sv -define ASIC_SRAM_MACRO [read_fl $FL $ROOT]
+    read_hdl -sv -define $HDL_DEFINES [read_fl $FL $ROOT]
 } else {
     read_hdl -sv [read_fl $FL $ROOT]
 }

@@ -80,7 +80,17 @@ module tb_h3_firmware_dma_packet #(
         dma_power_start_cycle = 0;
         dma_power_end_cycle = 0;
         dma_power_vcd_done = 1'b0;
-`ifdef H3_TARGET_250MHZ_ACTIVITY
+`ifdef H3_CPU_ICG_STAGEB_ACTIVITY
+        $dumpfile("h3_asic/work/xrun_250mhz_cpu_icg_stageb/h3_dma_active_1024_250mhz_cpu_icg_stageb.vcd");
+`elsif H3_DMA_SRAM_FIFO_V8_ACTIVITY
+        $dumpfile("h3_asic/work/xrun_250mhz_dma_sram_fifo_v8/h3_dma_active_1024_250mhz_dma_sram_fifo_v8.vcd");
+`elsif H3_BRANCH_COMPARE_V7_ACTIVITY
+        $dumpfile("h3_asic/work/xrun_250mhz_branch_compare_v7/h3_dma_active_1024_250mhz_branch_compare_v7.vcd");
+`elsif H3_ATU_SNAPSHOT_V6_ACTIVITY
+        $dumpfile("h3_asic/work/xrun_250mhz_atu_snapshot_v6/h3_dma_active_1024_250mhz_atu_snapshot_v6.vcd");
+`elsif H3_MUL_ENABLE_V5_ACTIVITY
+        $dumpfile("h3_asic/work/xrun_250mhz_mul_enable_v5/h3_dma_active_1024_250mhz_mul_enable_v5.vcd");
+`elsif H3_TARGET_250MHZ_ACTIVITY
         $dumpfile("h3_asic/work/xrun_250mhz_cpu_lowpower/h3_dma_active_1024_250mhz.vcd");
 `elsif H3_TARGET_200MHZ_ACTIVITY
         $dumpfile("h3_asic/work/xrun_200mhz_iter4/h3_dma_active_1024_200mhz.vcd");

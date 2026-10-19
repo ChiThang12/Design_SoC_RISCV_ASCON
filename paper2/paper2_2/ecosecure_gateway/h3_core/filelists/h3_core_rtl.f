@@ -56,6 +56,7 @@ h3_core/rtl/dma_write_engine.v
 h3_core/rtl/forwarding_unit.v
 h3_core/rtl/hazard_detection.v
 h3_core/rtl/h3_power_manager.v
+h3_core/rtl/h3_aon_clock_reset_ctrl.v
 h3_core/rtl/h3_imem_fetch_bridge.v
 h3_core/rtl/icache_axi_interface.v
 h3_core/rtl/icache_controller.v

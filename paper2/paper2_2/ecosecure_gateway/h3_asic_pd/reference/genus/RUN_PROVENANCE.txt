@@ -1,0 +1,12 @@
+run_id=h3_250mhz_cpu_icg_stageb_20261017_081231
+top=h3_soc_top
+filelist=/home/thangdtc.23ce/ecosecure_gateway_h3_asic_20261013_201705/h3_core/filelists/h3_core_rtl.f
+sdc=/home/thangdtc.23ce/ecosecure_gateway_h3_asic_20261013_201705/h3_asic/constraints/h3_soc_top_250mhz_cpu_icg.sdc
+memory_implementation=macro_mapped_selected
+synthesis_effort=low
+map_effort=low
+opt_effort=low
+local_cpus=1
+clock_gating=0
+clock_gating_strategy=disabled
+macros_enabled=1

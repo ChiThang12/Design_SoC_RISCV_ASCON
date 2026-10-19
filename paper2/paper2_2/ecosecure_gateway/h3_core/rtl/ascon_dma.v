@@ -247,6 +247,7 @@ module ascon_dma #(
     wire [ADDR_WIDTH-1:0] src_addr_atu;
     wire [ADDR_WIDTH-1:0] dst_addr_atu;
     wire [ADDR_WIDTH-1:0] ad_src_addr_atu;
+    reg  [ADDR_WIDTH-1:0] src_addr_atu_q;
 
     // dma_soft_rst is generated from a clocked top-level abort request.  Use
     // it for all DMA sub-engines, not only FIFOs, so timeout/zeroize cannot
@@ -337,6 +338,24 @@ module ascon_dma #(
         .ad_src_addr_atu(ad_src_addr_atu)
     );
 
+    // Freeze the translated payload source at the transaction boundary.
+    // The control FSM raises rd_start from dma_start, so the read engine sees
+    // these registers on the following clock edge without an added cycle.
+    // Besides preventing a software ATU update from changing an in-flight
+    // transfer, this removes the window compare and base adder from the path
+    // into the AXI read-address register and avoids idle toggles there. The AD
+    // address is already captured by rd_override_addr on dma_start, while the
+    // write engine captures translated dst_addr directly on that same edge.
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            src_addr_atu_q <= {ADDR_WIDTH{1'b0}};
+        end else if (dma_soft_rst) begin
+            src_addr_atu_q <= {ADDR_WIDTH{1'b0}};
+        end else if (dma_start) begin
+            src_addr_atu_q <= src_addr_atu;
+        end
+    end
+
     // =========================================================================
     // Soft-reset: combined rst_n for FIFOs includes dma_soft_rst
     // =========================================================================
@@ -347,7 +366,8 @@ module ascon_dma #(
     // =========================================================================
     sync_fifo #(
         .WIDTH (64),
-        .DEPTH (RD_FIFO_DEPTH)
+        .DEPTH (RD_FIFO_DEPTH),
+        .USE_SRAM_BACKEND (RD_FIFO_DEPTH <= 512)
     ) u_rd_fifo (
         .clk        (clk),
         .rst_n      (fifo_rst_n),
@@ -367,7 +387,8 @@ module ascon_dma #(
     // =========================================================================
     sync_fifo #(
         .WIDTH (64),
-        .DEPTH (WR_FIFO_DEPTH)
+        .DEPTH (WR_FIFO_DEPTH),
+        .USE_SRAM_BACKEND (WR_FIFO_DEPTH <= 512)
     ) u_wr_fifo (
         .clk        (clk),
         .rst_n      (fifo_rst_n),
@@ -470,7 +491,7 @@ module ascon_dma #(
     // DMA Read Engine
     // =========================================================================
     // v2.0: read engine src_addr muxed between AD addr (override) and PT addr (default)
-    wire [ADDR_WIDTH-1:0] rd_engine_src_addr = rd_use_override_w ? rd_override_addr_w : src_addr_atu;
+    wire [ADDR_WIDTH-1:0] rd_engine_src_addr = rd_use_override_w ? rd_override_addr_w : src_addr_atu_q;
 
     dma_read_engine #(
         .ADDR_WIDTH       (ADDR_WIDTH),

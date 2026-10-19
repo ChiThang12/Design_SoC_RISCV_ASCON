@@ -42,6 +42,15 @@ module h3_soc_top #(
     parameter [15:0] UART_BAUD_DIV = 16'd1735,
     parameter integer BOOT_CLK_FREQ = 200_000_000,
     parameter integer BOOT_BAUD_RATE = 115200,
+    // Stage B candidate: only CPU0 pipeline clock may gate after WFI. Keep
+    // off by default until the explicit low-power configuration is selected.
+    parameter ENABLE_CPU_WFI_ICG =
+`ifdef H3_ENABLE_CPU_WFI_ICG
+        1,
+`else
+        0,
+`endif
+    parameter CPU_ICG_SCAN_ENABLE = 0,
 
     // Slave base addresses and masks
     parameter [31:0] S0_BASE  = 32'h0000_0000, parameter [31:0] S0_MASK = 32'hFFFF_0000, // IMEM
@@ -65,30 +74,33 @@ module h3_soc_top #(
     output wire tag_fail_o,
     output wire ascon_context_id_o,
     output wire cpu_wfi_o,
-    output wire uart_active_o
+    output wire uart_active_o,
+
+    // AON Stage-A observability.  These outputs do not alter the board
+    // interface when left unconnected, but make wake/reset ordering traceable
+    // in simulation, FPGA ILA wrappers and post-synthesis debug.
+    output wire aon_wake_req_o,
+    output wire aon_wake_ack_o,
+    output wire aon_wake_pending_o,
+    output wire aon_reset_released_o,
+    output wire cpu_gate_request_o,
+    output wire cpu_clock_enabled_o
 );
 
     // ========================================================================
     // 1. Synchronous Reset Generation
     // ========================================================================
-    reg [1:0] rst_sync;
     wire      soft_rst_pulse;
-    reg       soft_rst_reg;
-
-    always @(posedge clk or negedge ext_rst_n) begin
-        if (!ext_rst_n) begin
-            rst_sync <= 2'b00;
-        end else begin
-            rst_sync <= {rst_sync[0], por_n};
-        end
-    end
-
-    always @(posedge clk or negedge ext_rst_n) begin
-        if (!ext_rst_n) soft_rst_reg <= 1'b0;
-        else soft_rst_reg <= soft_rst_pulse;
-    end
-
-    wire fabric_rst_n = rst_sync[1] & ~soft_rst_reg;
+    wire      clk_aon;
+    wire      clk_cpu;
+    wire      aon_rst_n;
+    wire      fabric_rst_n;
+    wire      uart_wake_req;
+    wire      uart_wake_ack;
+    wire      aon_wake_pending;
+    wire      aon_reset_released;
+    wire      cpu_gate_request;
+    wire      cpu_clock_enabled;
     wire boot_done;
     wire imem_boot_we;
     wire [31:0] imem_boot_addr;
@@ -180,18 +192,58 @@ module h3_soc_top #(
     wire cpu0_wfi, cpu1_wfi;
     wire cpu0_perf_stall, cpu1_perf_stall;
     wire cpu0_perf_instr_ret, cpu1_perf_instr_ret;
+    wire cpu0_gate_ext_irq_enable, cpu0_gate_timer_irq_enable;
+    wire cpu0_gate_sw_irq_enable;
+    // IFU/direct-IMEM requests are level-held across WFI. The bridge and IMEM
+    // remain on the root clock and can retire that fetch safely while CPU is
+    // stopped. A D-cache request, by contrast, carries CPU-side load/store
+    // completion semantics, so it is the blocking quiescence condition.
+    wire cpu_gate_quiescent = !cpu0_dcache_req;
+    // All sources are synchronous to clk in Stage B. A future independent AON
+    // oscillator must replace these direct paths with synchronizers.
+    wire cpu_wake_event = uart_rx_pending | uart_wake_req | aon_wake_pending |
+                          (external_irq & cpu0_gate_ext_irq_enable) |
+                          (timer_irq & cpu0_gate_timer_irq_enable) |
+                          (sw_irq & cpu0_gate_sw_irq_enable);
+    // Preserve the accepted single-clock firmware behavior when Stage B is
+    // disabled. Raw AON start-bit wake is required only to reopen an actually
+    // stopped CPU clock; feeding it into the legacy always-running WFI path
+    // changes UART/ECO timing without yielding a power benefit.
+    // While the CPU is running, retain the firmware's FIFO-level wake policy
+    // so UART data-bit transitions cannot prevent a later WFI entry. Once WFI
+    // is active, raw AON wake becomes eligible and can reopen the ICG before
+    // the UART receiver has assembled a full byte.
+    wire cpu_wfi_wake_event = ((ENABLE_CPU_WFI_ICG != 0) && cpu0_wfi) ?
+                              cpu_wake_event : uart_rx_pending;
+
+    h3_aon_clock_reset_ctrl u_aon_clock_reset_ctrl (
+        .clk_in(clk), .por_n(por_n), .ext_rst_n(ext_rst_n),
+        .soft_rst_pulse(soft_rst_pulse), .uart_wake_req(uart_wake_req),
+        .enable_cpu_gate_i(ENABLE_CPU_WFI_ICG != 0),
+        .cpu_sleep_i(cpu0_wfi), .cpu_quiescent_i(cpu_gate_quiescent),
+        .cpu_wake_i(cpu_wake_event), .cpu_wake_ack_i(!cpu0_wfi),
+        .scan_enable_i(CPU_ICG_SCAN_ENABLE != 0),
+        .clk_aon(clk_aon), .clk_cpu(clk_cpu), .aon_rst_n(aon_rst_n),
+        .fabric_rst_n(fabric_rst_n), .uart_wake_ack(uart_wake_ack),
+        .wake_pending(aon_wake_pending), .wake_ack_pulse(),
+        .reset_released(aon_reset_released),
+        .cpu_gate_request(cpu_gate_request), .cpu_clock_enabled(cpu_clock_enabled)
+    );
 
     // CPU 0 (Hart ID 0)
     riscv_cpu_core #(.HART_ID(32'd0)) u_cpu0 (
-        .clk(clk), .rst(cpu_rst),
+        .clk(clk_cpu), .rst(cpu_rst),
         .imem_addr(cpu0_imem_addr), .imem_valid(cpu0_imem_valid), .imem_rdata(cpu0_imem_rdata), .imem_ready(cpu0_imem_ready),
         .dcache_addr(cpu0_dcache_addr), .dcache_wdata(cpu0_dcache_wdata), .dcache_wstrb(cpu0_dcache_wstrb),
         .dcache_req(cpu0_dcache_req), .dcache_we(cpu0_dcache_we), .dcache_rdata(dcache0_rdata), .dcache_ready(dcache0_ready),
         .dcache_fence_type(cpu0_fence_type),
         .external_irq(external_irq), .timer_irq(timer_irq), .sw_irq(sw_irq),
-        .wfi_wake_event(uart_rx_pending),
+        .wfi_wake_event(cpu_wfi_wake_event),
         .debug_haltreq(1'b0), .debug_resumereq(1'b0), .debug_halted(), .debug_running(),
-        .cpu_wfi_o(cpu0_wfi), .perf_stall_o(cpu0_perf_stall), .perf_instr_ret_o(cpu0_perf_instr_ret)
+        .cpu_wfi_o(cpu0_wfi), .perf_stall_o(cpu0_perf_stall), .perf_instr_ret_o(cpu0_perf_instr_ret),
+        .gate_ext_irq_enable_o(cpu0_gate_ext_irq_enable),
+        .gate_timer_irq_enable_o(cpu0_gate_timer_irq_enable),
+        .gate_sw_irq_enable_o(cpu0_gate_sw_irq_enable)
     );
 
     h3_imem_fetch_bridge u_cpu0_imem_bridge (
@@ -753,7 +805,8 @@ module h3_soc_top #(
         .uart_tx(uart_tx), .uart_rx(uart_rx),
         .irq_out(uart_irq), .tx_irq_out(), .rx_irq_out(), .uart_active(uart_active), .rx_pending(uart_rx_pending),
         .tx_dma_req(), .rx_dma_req(),
-        .clk_aon(clk), .aon_rst_n(fabric_rst_n), .wake_ack(), .uart_wake_req()
+        .clk_aon(clk_aon), .aon_rst_n(aon_rst_n),
+        .wake_ack(uart_wake_ack), .uart_wake_req(uart_wake_req)
     );
 
     h3_power_manager u_power_manager (
@@ -768,5 +821,11 @@ module h3_soc_top #(
 
     assign cpu_wfi_o     = cpu0_wfi;
     assign uart_active_o = uart_active;
+    assign aon_wake_req_o = uart_wake_req;
+    assign aon_wake_ack_o = uart_wake_ack;
+    assign aon_wake_pending_o = aon_wake_pending;
+    assign aon_reset_released_o = aon_reset_released;
+    assign cpu_gate_request_o = cpu_gate_request;
+    assign cpu_clock_enabled_o = cpu_clock_enabled;
 
 endmodule
