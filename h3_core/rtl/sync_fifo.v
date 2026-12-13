@@ -189,7 +189,13 @@ module h3_dma_sram_fifo_64 #(
         .rd_addr_i(rd_addr), .rd_data_o(sram_rd_data[63:32])
     );
 
+    // FIFO pointers form inferred BRAM addresses on FPGA.  Synchronous reset
+    // prevents an asynchronous control from reaching a RAMB address pin.
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             wr_ptr         <= {(PTR_W+1){1'b0}};
             rd_ptr         <= {(PTR_W+1){1'b0}};

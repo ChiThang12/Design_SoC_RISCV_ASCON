@@ -137,8 +137,11 @@ module h3_soc_top #(
     // ========================================================================
     localparam integer MTIME_DIV_W =
         (MTIME_TICK_DIV <= 1) ? 1 : $clog2(MTIME_TICK_DIV);
-    localparam [MTIME_DIV_W-1:0] MTIME_DIV_LAST =
-        MTIME_DIV_W'(MTIME_TICK_DIV - 1);
+    // Keep this as a sized localparam assignment rather than SystemVerilog's
+    // parameterized cast syntax (MTIME_DIV_W'(...)). Vivado 2021.2 parses the
+    // canonical RTL as Verilog and rejects that cast, while the assignment has
+    // the same intentional truncation to the prescaler counter width.
+    localparam [MTIME_DIV_W-1:0] MTIME_DIV_LAST = MTIME_TICK_DIV - 1;
     reg [MTIME_DIV_W-1:0] prescaler_cnt;
     reg       mtime_tick;
 

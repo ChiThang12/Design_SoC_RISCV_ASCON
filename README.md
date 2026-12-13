@@ -1,5 +1,7 @@
 # EcoSecure Gateway
 
+> **Current source of truth:** read [docs/00_PROJECT_SOURCE_OF_TRUTH.md](docs/00_PROJECT_SOURCE_OF_TRUTH.md) first, then [docs/08_CURRENT_PHASE_STATUS.md](docs/08_CURRENT_PHASE_STATUS.md). The active FPGA design is the single-CPU `h3_core` tree; older `src/` and dual-core/MESI material is retained as legacy evidence.
+
 Green Secure Edge Gateway using Multi-Context ASCON.
 
 > Internal research codename: `H3`. The public-facing project and delivery
@@ -36,14 +38,22 @@ The gateway adds a Context Register File (CRF) to the ASCON register interface:
 - `context_id` sideband/debug path into DMA.
 - Firmware helper: `ascon_select_context(context_id)`.
 
-## Simulation status
+## Current implementation status
 
-Latest simulation run: 2026-09-11.
+The active implementation is a single-CPU RISC-V SoC with two physical ASCON
+contexts, UART control, and an ASCON DMA path. The accepted board baseline is
+the 20 MHz PYNQ-Z2 image. Current source changes for WFI/ECO and DMA require a
+new board regression before they become board claims.
+
+Detailed evidence and claim boundaries are maintained in
+`docs/08_CURRENT_PHASE_STATUS.md`.
+
+## Historical simulation baseline
 
 | Test | Status | Main proof |
 | --- | --- | --- |
-| `test_dualcore_h3_context` | PASS | Context 0 and context 1 are independent on a dual-core coherent SoC |
-| `test_dualcore_h3_benchmark` | PASS | Context switch interval, active crypto cycles, and RTL select latency are measured |
+| `test_dualcore_h3_context` | Historical PASS | Context 0 and context 1 were independent on the archived dual-core coherent SoC |
+| `test_dualcore_h3_benchmark` | Historical PASS | Context-switch interval and RTL select latency were measured on the archived branch |
 
 Key results:
 
@@ -69,27 +79,26 @@ is avoiding repeated context reloads for multi-sensor/multi-session workloads.
 | 512B | 348 cycles / 1177.01 Mbps | 744 cycles / 550.54 Mbps | 2.14x |
 | 1024B | 620 cycles / 1321.29 Mbps | 1016 cycles / 806.30 Mbps | 1.64x |
 
-## Files in this package
+## Project areas
 
 | File | Purpose |
 | --- | --- |
-| `docs/reference/legacy/smartcity_simulation_plan.md` | Application mapping, test plan, pass criteria |
-| `docs/reference/legacy/h3_execution_procedure.md` | Step-by-step simulation procedure |
-| `scripts/run_h3_smartcity_sim.sh` | Re-runnable simulation script |
-| `sim_outputs/*.log` | Latest generated simulation logs |
-| `docs/reference/legacy/h3_results.md` | Functional and benchmark results |
-| `docs/reference/legacy/h3_benchmark.md` | Fair throughput and context-switch benchmark |
-| `results/h3_energy_proxy.csv` | Green-cost comparison table |
-| `docs/reference/legacy/h3_closure_checklist.md` | RTL closure and remaining work |
-| `docs/reference/legacy/h3_register_map.md` | Register-map delta for `CONTEXT_SEL` |
+| `h3_core/` | Canonical RTL, testbenches and Phase 0 regression |
+| `h3_fpga/` | PYNQ-Z2 build, timing and bring-up |
+| `h3_fw/` | Firmware and generated images |
+| `h3_host/` | UART host client and reference verification |
+| `h3_asic/` | Separate ASIC synthesis/physical-design evidence |
+| `docs/` | Current status, claims, roadmap and reports |
+| `specs/` | Hardware specifications |
+| `src/`, `archive/`, `docs/reference/legacy/` | Historical/reference material |
 
 ## Next step before FPGA
 
-1. Keep the current RTL simulation logs as the baseline.
-2. Add a host-facing command protocol for UART/USB demo.
-3. Add a dashboard workload generator on the laptop.
-4. Optionally extend CRF from 2 contexts to 4 contexts for the final smart-city story.
-5. Add clock-enable/idle counters for a stronger green-IC claim.
+1. Rebuild and board-test the current WFI/ECO source.
+2. Close 1 KiB and 8 KiB DMA end-to-end on PYNQ-Z2.
+3. Close the 100 MHz FPGA gate, then pursue the 150 MHz release target.
+4. Add the ESP32/sensor producer and dashboard after the secure path is stable.
+5. Keep 4-context expansion and deeper power optimization as optional follow-up work.
 
 ## Current IP completion status
 

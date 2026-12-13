@@ -1,12 +1,12 @@
 
 Discarded input sections
 
- .text          0x00000000        0x0 /tmp/cck6hXK4.o
- .data          0x00000000        0x0 /tmp/cck6hXK4.o
- .bss           0x00000000        0x0 /tmp/cck6hXK4.o
- .text          0x00000000        0x0 /tmp/ccwp6NLc.o
- .data          0x00000000        0x0 /tmp/ccwp6NLc.o
- .bss           0x00000000        0x0 /tmp/ccwp6NLc.o
+ .text          0x00000000        0x0 /tmp/ccsWKbJb.o
+ .data          0x00000000        0x0 /tmp/ccsWKbJb.o
+ .bss           0x00000000        0x0 /tmp/ccsWKbJb.o
+ .text          0x00000000        0x0 /tmp/ccDt5CMj.o
+ .data          0x00000000        0x0 /tmp/ccDt5CMj.o
+ .bss           0x00000000        0x0 /tmp/ccDt5CMj.o
 
 Memory Configuration
 
@@ -21,53 +21,53 @@ Linker script and memory map
 
 .text           0x00000000     0x1048
  *(.init)
- .init          0x00000000       0x18 /tmp/cck6hXK4.o
+ .init          0x00000000       0x18 /tmp/ccsWKbJb.o
                 0x00000000                _start
  *(.text .text.*)
- .text.trap     0x00000018      0x104 /tmp/cck6hXK4.o
+ .text.trap     0x00000018      0x104 /tmp/ccsWKbJb.o
                 0x00000018                trap_handler
  .text.uart_putc
-                0x0000011c       0x20 /tmp/ccwp6NLc.o
+                0x0000011c       0x20 /tmp/ccDt5CMj.o
  .text.uart_puts
-                0x0000013c       0x38 /tmp/ccwp6NLc.o
+                0x0000013c       0x38 /tmp/ccDt5CMj.o
  .text.uart_put_hex32
-                0x00000174       0x60 /tmp/ccwp6NLc.o
+                0x00000174       0x60 /tmp/ccDt5CMj.o
  .text.uart_getc_blocking
-                0x000001d4       0x24 /tmp/ccwp6NLc.o
+                0x000001d4       0x24 /tmp/ccDt5CMj.o
  .text.crc16_update
-                0x000001f8       0x3c /tmp/ccwp6NLc.o
+                0x000001f8       0x3c /tmp/ccDt5CMj.o
  .text.load_be32
-                0x00000234       0x2c /tmp/ccwp6NLc.o
+                0x00000234       0x2c /tmp/ccDt5CMj.o
  .text.write_words
-                0x00000260       0x60 /tmp/ccwp6NLc.o
+                0x00000260       0x60 /tmp/ccDt5CMj.o
  .text.uart_put_crc_byte
-                0x000002c0       0x48 /tmp/ccwp6NLc.o
+                0x000002c0       0x48 /tmp/ccDt5CMj.o
  .text.send_response
-                0x00000308      0x114 /tmp/ccwp6NLc.o
+                0x00000308      0x114 /tmp/ccDt5CMj.o
  .text.send_dma_response.constprop.0
-                0x0000041c      0x130 /tmp/ccwp6NLc.o
+                0x0000041c      0x130 /tmp/ccDt5CMj.o
  .text.process_dma_frame
-                0x0000054c      0x368 /tmp/ccwp6NLc.o
+                0x0000054c      0x368 /tmp/ccDt5CMj.o
  .text.irq_handler
-                0x000008b4       0x20 /tmp/ccwp6NLc.o
+                0x000008b4       0x20 /tmp/ccDt5CMj.o
                 0x000008b4                irq_handler
  .text.startup.main
-                0x000008d4      0x774 /tmp/ccwp6NLc.o
+                0x000008d4      0x774 /tmp/ccDt5CMj.o
                 0x000008d4                main
 
 .rodata         0x00001048       0x69
  *(.rodata .rodata.*)
  .rodata.main.str1.4
-                0x00001048       0x37 /tmp/ccwp6NLc.o
+                0x00001048       0x37 /tmp/ccDt5CMj.o
  *fill*         0x0000107f        0x1 
  .rodata.key1.0
-                0x00001080       0x10 /tmp/ccwp6NLc.o
+                0x00001080       0x10 /tmp/ccDt5CMj.o
  .rodata.key0.1
-                0x00001090       0x10 /tmp/ccwp6NLc.o
- .rodata.hex.2  0x000010a0       0x11 /tmp/ccwp6NLc.o
+                0x00001090       0x10 /tmp/ccDt5CMj.o
+ .rodata.hex.2  0x000010a0       0x11 /tmp/ccDt5CMj.o
 
 .rela.dyn       0x000010b4        0x0
- .rela.init     0x000010b4        0x0 /tmp/cck6hXK4.o
+ .rela.init     0x000010b4        0x0 /tmp/ccsWKbJb.o
 
 .data
  *(.data .data.*)
@@ -82,31 +82,31 @@ Linker script and memory map
 .sbss.rx_wake_count
                 0x000010b4        0x4
  .sbss.rx_wake_count
-                0x000010b4        0x4 /tmp/ccwp6NLc.o
+                0x000010b4        0x4 /tmp/ccDt5CMj.o
 
 .dma_buffers    0x10000000     0x4010
                 0x10000000                        __dma_buffers_start = .
  *(.dma_buffers .dma_buffers.*)
- .dma_buffers   0x10000000     0x4010 /tmp/ccwp6NLc.o
+ .dma_buffers   0x10000000     0x4010 /tmp/ccDt5CMj.o
                 0x10004010                        __dma_buffers_end = .
                 0x10010000                        _stack_top = (ORIGIN (DMEM) + LENGTH (DMEM))
                 0x00000001                        ASSERT ((__dma_buffers_end <= _stack_top), DMA buffers overlap the firmware stack)
-LOAD /tmp/cck6hXK4.o
-LOAD /tmp/ccwp6NLc.o
+LOAD /tmp/ccsWKbJb.o
+LOAD /tmp/ccDt5CMj.o
 OUTPUT(build/h3_gateway.elf elf32-littleriscv)
 
 .riscv.attributes
                 0x00000000       0x37
  .riscv.attributes
-                0x00000000       0x35 /tmp/cck6hXK4.o
+                0x00000000       0x35 /tmp/ccsWKbJb.o
  .riscv.attributes
-                0x00000035       0x37 /tmp/ccwp6NLc.o
+                0x00000035       0x37 /tmp/ccDt5CMj.o
 
 .comment        0x00000000       0x18
- .comment       0x00000000       0x18 /tmp/ccwp6NLc.o
+ .comment       0x00000000       0x18 /tmp/ccDt5CMj.o
                                  0x19 (size before relaxing)
 
 .note.GNU-stack
                 0x00000000        0x0
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccwp6NLc.o
+                0x00000000        0x0 /tmp/ccDt5CMj.o

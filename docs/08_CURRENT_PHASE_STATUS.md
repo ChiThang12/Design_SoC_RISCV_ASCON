@@ -3,7 +3,7 @@
 Internal codename: `H3`. This is the current delivery and claim boundary for
 the EcoSecure Gateway competition build.
 
-Last updated: 2026-10-13
+Last updated: 2026-10-25
 
 This file is the current claim boundary for the H3 competition build. It
 separates simulation evidence from evidence that still requires the PYNQ-Z2.
@@ -16,7 +16,7 @@ control. Dual-core/MESI is archived research, not a board-demo gate.
 | Phase | Status | Claim allowed now |
 | --- | --- | --- |
 | Phase 0: RTL closure | CLOSED | RTL/firmware simulation claims listed below. |
-| Phase 1: PYNQ bring-up | FUNCTIONAL BOARD CLOSED AT 20 MHz | Timing-clean 20 MHz bitstream and direct UART path are proven on PYNQ-Z2; 100 MHz closure remains open. |
+| Phase 1: PYNQ bring-up | Historical board closure at 20 MHz; current FPGA-safe rebuild closed offline | The new 20 MHz artifact has WNS +25.534 ns, WHS +0.039 ns and zero REQP-1839/1840 violations; it still requires the final selected-frequency board gate. |
 | Phase 2: 1--16 B secure packet | BOARD CLOSED | Encrypt/decrypt, two contexts, CRC, and fail-closed tamper behavior pass on PYNQ-Z2. |
 | Phase 2B: 1/8 KiB firmware DMA | CLOSED IN SIMULATION; BOARD OPEN | Firmware-to-UART/DMA round trips are simulated; no board DMA or throughput claim. |
 | Phase 3: ECO/PERF evidence | WFI CLOSED IN SIMULATION; BOARD/ENERGY OPEN | Lossless UART FIFO-level wake passes simulation; no rebuilt board image or energy measurement yet. |
@@ -54,11 +54,14 @@ Board-proven signals and paths are USB-UART RX/TX, SW0 reset/run control,
 ASCON completion, context selection, and `tag_fail`. The functional bitstream
 runs at 20 MHz and is the only accepted live-demo image at this time.
 
-The 100 MHz implementation track remains open. Earlier 100 MHz builds missed
-timing due to cache/DMA congestion and asynchronous-reset paths into BRAM
-controls. The current 20 MHz result is a functional bring-up result, not a
-100 MHz performance or final PPA claim. `REQP-1839` reset-to-BRAM warnings and
-the expected PL-only `ZPS7-1` warning remain documented in the run report.
+The current FPGA-safe offline artifact is
+`h3_fpga/reports/phase0_fpga_safe_r3_20mhz_20261025/`. It has routed
+`WNS=+25.534 ns`, `WHS=+0.039 ns`, zero DRC errors, and zero
+`REQP-1839`/`REQP-1840` violations. It is not yet a new board claim because it
+has not been programmed. The remaining Vivado warnings are `IOSR-1` IOB
+packing and the expected PL-only `ZPS7-1`; neither is suppressed. The
+frequency sweep and 200 MHz evidence ledger are in
+`11_FPGA_200MHZ_CLOSURE.md`.
 
 ## Phase 2: Secure Packet Firmware - BOARD CLOSED
 

@@ -7,7 +7,8 @@ laptop.
 
 Scope:
 
-- use `paper2/paper2_2/ecosecure_gateway/src/soc_top.v`
+- use the canonical `h3_core/rtl/h3_soc_top.v` and
+  `h3_core/filelists/h3_core_rtl.f`
 - generate a PYNQ-Z2 wrapper for the H3 SoC
 - add real PYNQ-Z2 XDC pin constraints
 - run 100 MHz clock

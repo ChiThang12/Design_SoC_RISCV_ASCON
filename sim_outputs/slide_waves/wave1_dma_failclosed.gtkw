@@ -1,0 +1,69 @@
+[*]
+[*] GTKWave Analyzer v3.3.104 (w)1999-2020 BSI
+[*]
+[timestart] 0
+[size] 1600 850
+[pos] -1 -1
+*-18.000000 720000 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+[sst_width] 240
+[signals_width] 260
+[sst_expanded] 1
+@28
+tb_slide_wave1_dma_failclosed.clk
+tb_slide_wave1_dma_failclosed.rst_n
+@200
+-== 1. Control & Multi-Context ==
+@28
+tb_slide_wave1_dma_failclosed.dma_start
+tb_slide_wave1_dma_failclosed.decrypt
+tb_slide_wave1_dma_failclosed.context_id
+tb_slide_wave1_dma_failclosed.context_id_active
+[color] 2
+tb_slide_wave1_dma_failclosed.dma_busy
+[color] 3
+tb_slide_wave1_dma_failclosed.dma_done
+[color] 1
+tb_slide_wave1_dma_failclosed.dma_error
+@200
+-== 2. AXI4 64-bit DMA Read Channel ==
+@28
+tb_slide_wave1_dma_failclosed.M_AXI_ARVALID
+tb_slide_wave1_dma_failclosed.M_AXI_ARREADY
+@22
+tb_slide_wave1_dma_failclosed.M_AXI_ARADDR[31:0]
+@28
+tb_slide_wave1_dma_failclosed.M_AXI_RVALID
+tb_slide_wave1_dma_failclosed.M_AXI_RLAST
+@22
+tb_slide_wave1_dma_failclosed.M_AXI_RDATA[63:0]
+@200
+-== 3. ASCON Core & Tag Verification ==
+@28
+tb_slide_wave1_dma_failclosed.core_start
+tb_slide_wave1_dma_failclosed.core_busy
+tb_slide_wave1_dma_failclosed.core_data_valid
+tb_slide_wave1_dma_failclosed.core_data_out_valid
+tb_slide_wave1_dma_failclosed.core_tag_valid
+[color] 3
+tb_slide_wave1_dma_failclosed.core_tag_match
+@22
+tb_slide_wave1_dma_failclosed.core_tag_out[127:0]
+tb_slide_wave1_dma_failclosed.tag_received[127:0]
+@200
+-== 4. AXI4 64-bit DMA Write (Blocked on Tag Fail!) ==
+@28
+[color] 2
+tb_slide_wave1_dma_failclosed.M_AXI_AWVALID
+tb_slide_wave1_dma_failclosed.M_AXI_AWREADY
+@22
+tb_slide_wave1_dma_failclosed.M_AXI_AWADDR[31:0]
+@28
+[color] 2
+tb_slide_wave1_dma_failclosed.M_AXI_WVALID
+tb_slide_wave1_dma_failclosed.M_AXI_WLAST
+@22
+tb_slide_wave1_dma_failclosed.M_AXI_WDATA[63:0]
+@420
+tb_slide_wave1_dma_failclosed.write_beat_count
+[pattern_trace] 1
+[pattern_trace] 0

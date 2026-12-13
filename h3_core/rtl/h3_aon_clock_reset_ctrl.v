@@ -54,7 +54,13 @@ module h3_aon_clock_reset_ctrl (
 
     // Keep the legacy H3 two-cycle POR release behavior.  The same release
     // qualifier is used by AON and fabric; only fabric sees software reset.
+    // FPGA inferred BRAM controls must not depend on a flop with asynchronous
+    // reset.  Keep the ASIC POR behavior under its default branch.
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk_in) begin
+`else
     always @(posedge clk_in or negedge ext_rst_n) begin
+`endif
         if (!ext_rst_n)
             reset_sync_r <= 2'b00;
         else

@@ -8,13 +8,21 @@
 > điều kiện để nạp PYNQ-Z2. Đọc `06_PHASE0_SIMULATION_CLOSURE.md`, `PHASES.md`
 > và `h3_fpga/README.md` trước khi làm board bring-up.
 
-Chào mừng bạn đến với bộ tài liệu kỹ thuật hoàn chỉnh của dự án **GreenEdge-ASCON: SoC RISC-V Lõi Kép Tích Hợp Bộ Tăng Tốc Mã Hóa ASCON Đa Ngữ Cảnh**.
+Chào mừng bạn đến với bộ tài liệu kỹ thuật của dự án **EcoSecure Gateway: SoC RISC-V single-core tích hợp bộ tăng tốc mã hóa ASCON đa ngữ cảnh**.
+
+Đọc [00_PROJECT_SOURCE_OF_TRUTH.md](00_PROJECT_SOURCE_OF_TRUTH.md) trước khi
+dùng các tài liệu khác. Các tài liệu dual-core/MESI là kết quả nghiên cứu cũ,
+không phải kiến trúc FPGA đang chạy.
 
 Thư mục này chứa đầy đủ thông tin từ định vị thương mại, kiến trúc vi mạch, tập thanh ghi, hướng dẫn mô phỏng đến kịch bản demo trên FPGA:
 
 ---
 
 ## 📚 Danh Mục Tài Liệu Chi Tiết
+
+0. [**11_FPGA_200MHZ_CLOSURE.md**](11_FPGA_200MHZ_CLOSURE.md)
+   * Ledger implementation FPGA: mục tiêu phát hành 150 MHz; 200 MHz là nhánh nghiên cứu, cùng các gate RAMB/timing,
+     và ranh giới claim ASIC/FPGA/board.
 
 0. [**06_PHASE0_SIMULATION_CLOSURE.md**](06_PHASE0_SIMULATION_CLOSURE.md)
    * Gate mô phỏng chính thức, kết quả xác minh hiện tại, và danh sách gate
@@ -43,9 +51,9 @@ Thư mục này chứa đầy đủ thông tin từ định vị thương mại,
    * Bộ câu hỏi & trả lời (Q&A Defense) bảo vệ trước Ban Giám Khảo.
 
 2. [**02_SYSTEM_ARCHITECTURE.md**](02_SYSTEM_ARCHITECTURE.md)
-   * Sơ đồ khối hệ thống vi mạch (System Block Diagram) 3 Masters x 6 Slaves.
-   * Bản đồ bộ nhớ 32-bit (Memory Map từ S0 đến S5).
-   * Cơ chế L1 DCache MESI Coherency, 2-way Snoop Bus, Direct C2C Forwarding.
+   * Sơ đồ khối hệ thống vi mạch và bản đồ bộ nhớ của H3 canonical.
+   * Đường CPU/cache/DMA/AXI và các ranh giới coherence hiện tại.
+   * Cơ chế multi-context ASCON và active-context latch.
    * Vi kiến trúc ASCON Context Register File (CRF), Active-Context Latch và Skid Buffer.
 
 3. [**03_HARDWARE_REGISTER_MAP.md**](03_HARDWARE_REGISTER_MAP.md)
@@ -68,7 +76,7 @@ Thư mục này chứa đầy đủ thông tin từ định vị thương mại,
 
 ## 🛠️ Vị Trí Mã Nguồn Phần Cứng
 Toàn bộ mã nguồn RTL Verilog đã được đóng gói độc lập và kiểm thử PASS tại thư mục:
-* [`paper2/paper2_2/ecosecure_gateway/src/`](../src/)
+* [`h3_core/rtl/`](../h3_core/rtl/)
 
 ## Reference material
 

@@ -155,7 +155,11 @@ module ascon_CONTROLLER #(
     // Use ad_last_latched in S_AD_PERM to decide whether to loop back or go to DOM_SEP.
     reg  ad_last_latched;
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             ad_extra_pad_pending   <= 1'b0;
             data_extra_pad_pending <= 1'b0;
@@ -188,7 +192,11 @@ module ascon_CONTROLLER #(
     // =========================================================================
     // FSM — Sequential
     // =========================================================================
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n)
             state <= S_IDLE;
         else begin

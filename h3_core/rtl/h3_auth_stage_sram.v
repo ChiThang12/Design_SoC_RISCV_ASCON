@@ -73,18 +73,24 @@ module h3_auth_stage_sram #(
         .rd_en_i(rd_en_i && rd_addr_i[0]), .rd_addr_i(rd_phys_addr), .rd_data_o(odd_q_hi)
     );
 `else
-    reg [63:0] even_mem [0:511];
-    reg [63:0] odd_mem  [0:511];
-    reg [63:0] rd_q;
+    // Each interleaved bank has exactly one write and one synchronous read
+    // port.  Keep their read registers separate so Vivado recognizes two
+    // simple-dual-port block RAMs instead of collapsing the conditional read
+    // into distributed RAM.  The final bank mux is registered by rd_bank_odd.
+    (* ram_style = "block" *) reg [63:0] even_mem [0:511];
+    (* ram_style = "block" *) reg [63:0] odd_mem  [0:511];
+    reg [63:0] even_rd_q;
+    reg [63:0] odd_rd_q;
     always @(posedge clk) begin
         if (even_we) even_mem[even_waddr[8:0]] <= even_wdata;
         if (odd_we)  odd_mem[odd_waddr[8:0]]   <= odd_wdata;
-        if (rd_en_i) rd_q <= rd_addr_i[0] ? odd_mem[rd_phys_addr[8:0]] : even_mem[rd_phys_addr[8:0]];
+        if (rd_en_i && !rd_addr_i[0]) even_rd_q <= even_mem[rd_phys_addr[8:0]];
+        if (rd_en_i &&  rd_addr_i[0]) odd_rd_q  <= odd_mem[rd_phys_addr[8:0]];
     end
-    assign even_q_lo = rd_q[31:0];
-    assign even_q_hi = rd_q[63:32];
-    assign odd_q_lo  = rd_q[31:0];
-    assign odd_q_hi  = rd_q[63:32];
+    assign even_q_lo = even_rd_q[31:0];
+    assign even_q_hi = even_rd_q[63:32];
+    assign odd_q_lo  = odd_rd_q[31:0];
+    assign odd_q_hi  = odd_rd_q[63:32];
 `endif
 
 endmodule

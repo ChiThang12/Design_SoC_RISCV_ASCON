@@ -329,6 +329,21 @@ module ascon_axi_slave #(
     reg [31:0] reg_dma_src, reg_dma_dst, reg_dma_len;
     reg [7:0]  reg_dma_burst_len;
     reg [31:0] reg_ad_data_0[0:1], reg_ad_data_1[0:1], reg_ad_data_2[0:1], reg_ad_data_3[0:1];
+    // Transaction snapshot for the core-facing configuration.  Once a
+    // transaction owns a context, these registers isolate the deep ASCON
+    // datapath from the high-fanout context-bank select muxes in the AXI
+    // slave.  Software can still prepare the inactive bank while an
+    // operation runs; the active operation sees one immutable image.
+    reg [127:0] core_key_snapshot;
+    reg [127:0] core_nonce_snapshot;
+    reg [127:0] core_data_snapshot;
+    reg [6:0]   core_data_len_snapshot;
+    reg         core_enc_dec_snapshot;
+    reg [31:0]  core_ad_len_snapshot;
+    reg [31:0]  core_ad_data_0_snapshot, core_ad_data_1_snapshot;
+    reg [31:0]  core_ad_data_2_snapshot, core_ad_data_3_snapshot;
+    reg [31:0]  core_tag_in_0_snapshot, core_tag_in_1_snapshot;
+    reg [31:0]  core_tag_in_2_snapshot, core_tag_in_3_snapshot;
     // DMA error address capture (v2.5, read-only mirror)
     reg [31:0] reg_dma_err_addr;
 
@@ -460,7 +475,13 @@ module ascon_axi_slave #(
     // Với register-mapped IP, tất cả beat trong burst đều ghi vào cùng
     // địa chỉ wr_addr_lat (simplified). Decode chỉ khi WLAST=1.
     // =========================================================================
+    // This bank directly configures the inferred DMA FIFOs.  FPGA RAMB
+    // controls require reset assertion to be synchronous with clk.
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             wr_state      <= WR_IDLE;
             S_AXI_AWREADY <= 1'b1;
@@ -507,6 +528,16 @@ module ascon_axi_slave #(
             reg_ad_data_1[0] <= 32'h0; reg_ad_data_1[1] <= 32'h0;
             reg_ad_data_2[0] <= 32'h0; reg_ad_data_2[1] <= 32'h0;
             reg_ad_data_3[0] <= 32'h0; reg_ad_data_3[1] <= 32'h0;
+            core_key_snapshot      <= 128'h0;
+            core_nonce_snapshot    <= 128'h0;
+            core_data_snapshot     <= 128'h0;
+            core_data_len_snapshot <= 7'd0;
+            core_enc_dec_snapshot  <= 1'b0;
+            core_ad_len_snapshot   <= 32'h0;
+            core_ad_data_0_snapshot <= 32'h0; core_ad_data_1_snapshot <= 32'h0;
+            core_ad_data_2_snapshot <= 32'h0; core_ad_data_3_snapshot <= 32'h0;
+            core_tag_in_0_snapshot <= 32'h0; core_tag_in_1_snapshot <= 32'h0;
+            core_tag_in_2_snapshot <= 32'h0; core_tag_in_3_snapshot <= 32'h0;
             reg_dma_src   <= 32'h0;
             reg_dma_dst   <= 32'h0;
             reg_dma_len   <= 32'd8;
@@ -545,6 +576,16 @@ module ascon_axi_slave #(
                 end else begin
                     core_start        <= 1'b1;
                     kat_pending_start <= 1'b0;
+                    core_key_snapshot      <= {reg_key_0[0], reg_key_1[0], reg_key_2[0], reg_key_3[0]};
+                    core_nonce_snapshot    <= {reg_nonce_0[0], reg_nonce_1[0], reg_nonce_2[0], reg_nonce_3[0]};
+                    core_data_snapshot     <= {reg_ptext_0[0], reg_ptext_1[0], reg_ptext_2[0], reg_ptext_3[0]};
+                    core_data_len_snapshot <= reg_data_len[0];
+                    core_enc_dec_snapshot  <= reg_mode[0][1];
+                    core_ad_len_snapshot   <= reg_ad_len[0];
+                    core_ad_data_0_snapshot <= reg_ad_data_0[0]; core_ad_data_1_snapshot <= reg_ad_data_1[0];
+                    core_ad_data_2_snapshot <= reg_ad_data_2[0]; core_ad_data_3_snapshot <= reg_ad_data_3[0];
+                    core_tag_in_0_snapshot <= reg_tag_in_0[0]; core_tag_in_1_snapshot <= reg_tag_in_1[0];
+                    core_tag_in_2_snapshot <= reg_tag_in_2[0]; core_tag_in_3_snapshot <= reg_tag_in_3[0];
                 end
             end
             if (core_done && kat_active) begin
@@ -654,6 +695,7 @@ module ascon_axi_slave #(
                                         // of many MMIO writes before proving the accelerator.
                                         reg_context_sel    <= 1'b0;
                                         reg_context_active <= 1'b0;
+                                        reg_context_active_valid <= 1'b1;
                                         reg_dma_en         <= 1'b0;
                                         reg_mode[0]        <= 2'b00;
                                         reg_data_len[0]    <= 7'd16;
@@ -680,12 +722,32 @@ module ascon_axi_slave #(
                                             core_start <= 1'b1;
                                             reg_context_active <= reg_context_sel;
                                             reg_context_active_valid <= 1'b1;
+                                            core_key_snapshot      <= {reg_key_0[reg_context_sel], reg_key_1[reg_context_sel], reg_key_2[reg_context_sel], reg_key_3[reg_context_sel]};
+                                            core_nonce_snapshot    <= {reg_nonce_0[reg_context_sel], reg_nonce_1[reg_context_sel], reg_nonce_2[reg_context_sel], reg_nonce_3[reg_context_sel]};
+                                            core_data_snapshot     <= {reg_ptext_0[reg_context_sel], reg_ptext_1[reg_context_sel], reg_ptext_2[reg_context_sel], reg_ptext_3[reg_context_sel]};
+                                            core_data_len_snapshot <= reg_data_len[reg_context_sel];
+                                            core_enc_dec_snapshot  <= reg_mode[reg_context_sel][1];
+                                            core_ad_len_snapshot   <= reg_ad_len[reg_context_sel];
+                                            core_ad_data_0_snapshot <= reg_ad_data_0[reg_context_sel]; core_ad_data_1_snapshot <= reg_ad_data_1[reg_context_sel];
+                                            core_ad_data_2_snapshot <= reg_ad_data_2[reg_context_sel]; core_ad_data_3_snapshot <= reg_ad_data_3[reg_context_sel];
+                                            core_tag_in_0_snapshot <= reg_tag_in_0[reg_context_sel]; core_tag_in_1_snapshot <= reg_tag_in_1[reg_context_sel];
+                                            core_tag_in_2_snapshot <= reg_tag_in_2[reg_context_sel]; core_tag_in_3_snapshot <= reg_tag_in_3[reg_context_sel];
                                         end
                                         
                                         if (wr_exec_data[2] && !dma_busy) begin
                                             dma_start <= 1'b1;
                                             reg_context_active <= reg_context_sel;
                                             reg_context_active_valid <= 1'b1;
+                                            core_key_snapshot      <= {reg_key_0[reg_context_sel], reg_key_1[reg_context_sel], reg_key_2[reg_context_sel], reg_key_3[reg_context_sel]};
+                                            core_nonce_snapshot    <= {reg_nonce_0[reg_context_sel], reg_nonce_1[reg_context_sel], reg_nonce_2[reg_context_sel], reg_nonce_3[reg_context_sel]};
+                                            core_data_snapshot     <= {reg_ptext_0[reg_context_sel], reg_ptext_1[reg_context_sel], reg_ptext_2[reg_context_sel], reg_ptext_3[reg_context_sel]};
+                                            core_data_len_snapshot <= reg_data_len[reg_context_sel];
+                                            core_enc_dec_snapshot  <= reg_mode[reg_context_sel][1];
+                                            core_ad_len_snapshot   <= reg_ad_len[reg_context_sel];
+                                            core_ad_data_0_snapshot <= reg_ad_data_0[reg_context_sel]; core_ad_data_1_snapshot <= reg_ad_data_1[reg_context_sel];
+                                            core_ad_data_2_snapshot <= reg_ad_data_2[reg_context_sel]; core_ad_data_3_snapshot <= reg_ad_data_3[reg_context_sel];
+                                            core_tag_in_0_snapshot <= reg_tag_in_0[reg_context_sel]; core_tag_in_1_snapshot <= reg_tag_in_1[reg_context_sel];
+                                            core_tag_in_2_snapshot <= reg_tag_in_2[reg_context_sel]; core_tag_in_3_snapshot <= reg_tag_in_3[reg_context_sel];
                                         end
                                     end
                                     reg_dma_en <= wr_exec_data[2];
@@ -1041,16 +1103,19 @@ module ascon_axi_slave #(
     // =========================================================================
     // Output wires to ascon_CORE
     // =========================================================================
-    assign core_key      = {reg_key_0[core_context_sel],   reg_key_1[core_context_sel],   reg_key_2[core_context_sel],   reg_key_3[core_context_sel]};
-    assign core_nonce    = {reg_nonce_0[core_context_sel], reg_nonce_1[core_context_sel], reg_nonce_2[core_context_sel], reg_nonce_3[core_context_sel]};
-    assign core_data_in  = {reg_ptext_0[core_context_sel], reg_ptext_1[core_context_sel],
-                            reg_ptext_2[core_context_sel], reg_ptext_3[core_context_sel]};
-    assign core_data_len = reg_data_len[core_context_sel];   // FIX-BUG2: từ register, không hardcode
+    // Core inputs are transaction snapshots.  The core only consumes them
+    // after a launch, where every field is captured atomically above.  Driving
+    // them directly avoids a live context-select mux spanning slave and core
+    // placement regions on the high-frequency FPGA build.
+    assign core_key      = core_key_snapshot;
+    assign core_nonce    = core_nonce_snapshot;
+    assign core_data_in  = core_data_snapshot;
+    assign core_data_len = core_data_len_snapshot;
     // The software-visible MODE register exposes one canonical profile only:
     // NIST Ascon-AEAD128. Bit 1 selects direction, not an internal core mode.
     // Passing reg_mode[1] through here would select the core's hash IV on
     // decrypt (MODE=2), so keep the internal variant fixed at AEAD128.
-    assign core_enc_dec  = reg_mode[core_context_sel][1];   // bit[1] = direction
+    assign core_enc_dec  = core_enc_dec_snapshot;
     assign core_mode     = 2'b00;
 
     // =========================================================================
@@ -1067,11 +1132,11 @@ module ascon_axi_slave #(
     // Output wires: AEAD (AD address/length + tag_received)
     // =========================================================================
     assign ad_addr_o   = reg_ad_addr[core_context_sel];
-    assign ad_len_o    = reg_ad_len[core_context_sel];
-    assign tag_in_o_0  = reg_tag_in_0[core_context_sel];
-    assign tag_in_o_1  = reg_tag_in_1[core_context_sel];
-    assign tag_in_o_2  = reg_tag_in_2[core_context_sel];
-    assign tag_in_o_3  = reg_tag_in_3[core_context_sel];
+    assign ad_len_o    = core_ad_len_snapshot;
+    assign tag_in_o_0  = core_tag_in_0_snapshot;
+    assign tag_in_o_1  = core_tag_in_1_snapshot;
+    assign tag_in_o_2  = core_tag_in_2_snapshot;
+    assign tag_in_o_3  = core_tag_in_3_snapshot;
 
     // =========================================================================
     // Output wires: Watchdog
@@ -1095,10 +1160,10 @@ module ascon_axi_slave #(
     // =========================================================================
     // P1 FIX: AD payload output wires
     // =========================================================================
-    assign ad_data_o_0 = reg_ad_data_0[core_context_sel];
-    assign ad_data_o_1 = reg_ad_data_1[core_context_sel];
-    assign ad_data_o_2 = reg_ad_data_2[core_context_sel];
-    assign ad_data_o_3 = reg_ad_data_3[core_context_sel];
+    assign ad_data_o_0 = core_ad_data_0_snapshot;
+    assign ad_data_o_1 = core_ad_data_1_snapshot;
+    assign ad_data_o_2 = core_ad_data_2_snapshot;
+    assign ad_data_o_3 = core_ad_data_3_snapshot;
 
     assign context_id_o = reg_context_sel;
 

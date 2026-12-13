@@ -132,7 +132,14 @@ assign S_AXI_WSTRB  = s_wstrb_r;
 assign S_AXI_WLAST  = s_wlast_r;
 assign M_AXI_WREADY = (ws_state == WS_IDLE);
 
+// On FPGA this FSM directly drives inferred DMEM BRAM addresses.  Make reset
+// synchronous there so reset assertion is included in BRAM timing analysis;
+// keep the ASIC reset contract unchanged for the macro implementation.
+`ifdef FPGA_SYNC_RESET
+always @(posedge clk) begin
+`else
 always @(posedge clk or negedge rst_n) begin
+`endif
     if (!rst_n) begin
         ws_state   <= WS_IDLE;
         ws_data    <= 0;
@@ -240,7 +247,11 @@ assign M_AXI_RID    = m_rid_r;
 
 assign S_AXI_RREADY = (rs_state == RS_LOW) || (rs_state == RS_HIGH);
 
+`ifdef FPGA_SYNC_RESET
+always @(posedge clk) begin
+`else
 always @(posedge clk or negedge rst_n) begin
+`endif
     if (!rst_n) begin
         rs_state   <= RS_LOW;
         rs_low_r   <= 0;

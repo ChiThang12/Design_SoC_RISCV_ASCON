@@ -113,7 +113,12 @@ module dma_write_engine #(
     wire _unused_snoop_resp_hit = snoop_resp_hit;
     wire [AXI_ID_WIDTH-1:0] _unused_bid = M_AXI_BID;
 
+    // fifo_pop directly enables the inferred FIFO BRAM read port on FPGA.
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             state           <= WR_IDLE;
             wr_busy         <= 1'b0;

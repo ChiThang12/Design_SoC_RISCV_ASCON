@@ -156,20 +156,32 @@ module dma_ctrl_fsm #(
     reg [28:0] ad_total_rd_beats_q;
     reg [28:0] ad_total_blocks_q;
     reg [3:0]  ad_last_bytes_q;
+    reg [28:0] total_rd_beats_q;
+    reg [28:0] total_blocks_q;
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             ad_total_rd_beats_q <= 29'd0;
             ad_total_blocks_q   <= 29'd0;
             ad_last_bytes_q     <= 4'd0;
+            total_rd_beats_q    <= 29'd0;
+            total_blocks_q      <= 29'd0;
         end else if (dma_soft_rst) begin
             ad_total_rd_beats_q <= 29'd0;
             ad_total_blocks_q   <= 29'd0;
             ad_last_bytes_q     <= 4'd0;
+            total_rd_beats_q    <= 29'd0;
+            total_blocks_q      <= 29'd0;
         end else if (dma_start) begin
             ad_total_rd_beats_q <= ad_total_rd_beats_cfg;
             ad_total_blocks_q   <= ad_total_blocks_cfg;
             ad_last_bytes_q     <= ad_len[3:0];
+            total_rd_beats_q    <= total_rd_beats;
+            total_blocks_q      <= total_blocks;
         end
     end
 
@@ -181,7 +193,7 @@ module dma_ctrl_fsm #(
                                (ad_total_rd_beats_q >= RD_FIFO_DEPTH)  ? (RD_FIFO_DEPTH[7:0] - 8'd1) :
                                                                         (ad_total_rd_beats_q[7:0] - 8'd1);
 
-    wire [28:0] expected_wr_beats = decrypt ? total_rd_beats : total_rd_beats + 29'd2;
+    wire [28:0] expected_wr_beats = decrypt ? total_rd_beats_q : total_rd_beats_q + 29'd2;
 
     // =========================================================================
     // Top-level DMA phase
@@ -220,7 +232,11 @@ module dma_ctrl_fsm #(
     // =========================================================================
     // BLOCK 1: rd_ctrl ??? issue rd_start for AD phase then payload phase
     // =========================================================================
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             rd_start         <= 1'b0;
             rd_override_addr <= 32'h0;
@@ -255,7 +271,7 @@ module dma_ctrl_fsm #(
                 end else begin
                     dma_phase        <= DMA_PHASE_PAYLOAD;
                     rd_use_override  <= 1'b0;
-                    if (total_blocks > 0)
+                    if (total_blocks_q > 0)
                         rd_start     <= 1'b1;
                 end
             end else if (rd_done) begin
@@ -272,7 +288,7 @@ module dma_ctrl_fsm #(
                         end
                     end
                     DMA_PHASE_PAYLOAD: begin
-                        if (rd_blocks_sent + blocks_per_read < total_rd_beats) begin
+                        if (rd_blocks_sent + blocks_per_read < total_rd_beats_q) begin
                             rd_start       <= 1'b1;
                             rd_blocks_sent <= rd_blocks_sent + blocks_per_read;
                         end else begin
@@ -286,7 +302,7 @@ module dma_ctrl_fsm #(
                 rd_blocks_sent  <= 29'd0;
                 dma_phase       <= DMA_PHASE_PAYLOAD;
                 rd_use_override <= 1'b0;
-                if (total_blocks > 0)
+                if (total_blocks_q > 0)
                     rd_start <= 1'b1;
             end
         end
@@ -304,7 +320,11 @@ module dma_ctrl_fsm #(
     //   AD_PMP_PRES  : presenting block to core, hold 1 cycle for stability
     //   AD_PMP_WAIT  : wait for core to sample AD (CONTROLLER advances state)
     // =========================================================================
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             ad_pump_state    <= AD_PMP_DONE;
             core_ad_in       <= 128'h0;
@@ -432,7 +452,7 @@ module dma_ctrl_fsm #(
     // completed buffer was full, then overwrite a block on a simultaneous
     // feed/pop cycle.  This conservative condition preserves ordering.
     wire payload_pop_fire  = payload_phase_active && rd_fifo_fwft_valid &&
-                             (payload_blocks_buffered < total_blocks) &&
+                             (payload_blocks_buffered < total_blocks_q) &&
                              ((!payload_have_hi && payload_buf_count == 2'd0) ||
                               (payload_have_hi &&
                                (payload_buf_count == 2'd0 || payload_feed_fire)));
@@ -440,9 +460,9 @@ module dma_ctrl_fsm #(
     // odd 64-bit beat must become the high half of a zero-padded final block.
     wire payload_pad_fire = payload_phase_active && payload_input_done &&
                             payload_have_hi &&
-                            (payload_blocks_buffered < total_blocks);
+                            (payload_blocks_buffered < total_blocks_q);
     wire payload_reads_complete = rd_done &&
-                                  (rd_blocks_sent + blocks_per_read >= total_rd_beats);
+                                  (rd_blocks_sent + blocks_per_read >= total_rd_beats_q);
 
     // Consume FWFT data and advance its read pointer in the same clock.
     // A registered pop would make the assembler sample one FIFO head twice.
@@ -452,7 +472,11 @@ module dma_ctrl_fsm #(
                           (ad_blocks_pumped < ad_total_blocks_q);
     assign rd_fifo_pop = rd_fifo_pop_ad | rd_fifo_pop_payload;
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             core_ptext_0            <= 32'h0;
             core_ptext_1            <= 32'h0;
@@ -549,26 +573,26 @@ module dma_ctrl_fsm #(
                         if (payload_feed_fire && payload_buf_count == 2'd1) begin
                             payload_buf0      <= {byte_swap32(payload_hi64[31:0]), byte_swap32(payload_hi64[63:32]),
                                                   byte_swap32(rd_fifo_fwft_dout[31:0]), byte_swap32(rd_fifo_fwft_dout[63:32])};
-                            payload_last0     <= (payload_blocks_buffered + 29'd1 >= total_blocks);
-                            payload_len0      <= (payload_blocks_buffered + 29'd1 >= total_blocks) ? final_payload_len : 7'd16;
+                            payload_last0     <= (payload_blocks_buffered + 29'd1 >= total_blocks_q);
+                            payload_len0      <= (payload_blocks_buffered + 29'd1 >= total_blocks_q) ? final_payload_len : 7'd16;
                             payload_buf_count <= 2'd1;
                         end else if (payload_feed_fire && payload_buf_count == 2'd2) begin
                             payload_buf1      <= {byte_swap32(payload_hi64[31:0]), byte_swap32(payload_hi64[63:32]),
                                                   byte_swap32(rd_fifo_fwft_dout[31:0]), byte_swap32(rd_fifo_fwft_dout[63:32])};
-                            payload_last1     <= (payload_blocks_buffered + 29'd1 >= total_blocks);
-                            payload_len1      <= (payload_blocks_buffered + 29'd1 >= total_blocks) ? final_payload_len : 7'd16;
+                            payload_last1     <= (payload_blocks_buffered + 29'd1 >= total_blocks_q);
+                            payload_len1      <= (payload_blocks_buffered + 29'd1 >= total_blocks_q) ? final_payload_len : 7'd16;
                             payload_buf_count <= 2'd2;
                         end else if (payload_buf_count == 2'd0) begin
                             payload_buf0      <= {byte_swap32(payload_hi64[31:0]), byte_swap32(payload_hi64[63:32]),
                                                   byte_swap32(rd_fifo_fwft_dout[31:0]), byte_swap32(rd_fifo_fwft_dout[63:32])};
-                            payload_last0     <= (payload_blocks_buffered + 29'd1 >= total_blocks);
-                            payload_len0      <= (payload_blocks_buffered + 29'd1 >= total_blocks) ? final_payload_len : 7'd16;
+                            payload_last0     <= (payload_blocks_buffered + 29'd1 >= total_blocks_q);
+                            payload_len0      <= (payload_blocks_buffered + 29'd1 >= total_blocks_q) ? final_payload_len : 7'd16;
                             payload_buf_count <= 2'd1;
                         end else begin
                             payload_buf1      <= {byte_swap32(payload_hi64[31:0]), byte_swap32(payload_hi64[63:32]),
                                                   byte_swap32(rd_fifo_fwft_dout[31:0]), byte_swap32(rd_fifo_fwft_dout[63:32])};
-                            payload_last1     <= (payload_blocks_buffered + 29'd1 >= total_blocks);
-                            payload_len1      <= (payload_blocks_buffered + 29'd1 >= total_blocks) ? final_payload_len : 7'd16;
+                            payload_last1     <= (payload_blocks_buffered + 29'd1 >= total_blocks_q);
+                            payload_len1      <= (payload_blocks_buffered + 29'd1 >= total_blocks_q) ? final_payload_len : 7'd16;
                             payload_buf_count <= 2'd2;
                         end
                     end
@@ -623,7 +647,7 @@ module dma_ctrl_fsm #(
     wire [63:0] auth_stage_wr0_data =
         {byte_swap32(core_ctext_1), byte_swap32(core_ctext_0)};
     wire auth_stage_wr1_en = auth_stage_wr0_en &&
-                               (auth_stage_wr + 29'd1 < total_rd_beats) &&
+                               (auth_stage_wr + 29'd1 < total_rd_beats_q) &&
                                (auth_stage_wr + 29'd1 < AUTH_STAGE_BEATS);
     wire [AUTH_STAGE_ADDR_W-1:0] auth_stage_wr1_addr =
         auth_stage_wr0_addr + {{(AUTH_STAGE_ADDR_W-1){1'b0}}, 1'b1};
@@ -652,7 +676,11 @@ module dma_ctrl_fsm #(
         .rd_valid_o (auth_stage_rd_valid)
     );
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             wr_fifo_push         <= 1'b0;
             wr_fifo_din          <= 64'h0;
@@ -730,7 +758,7 @@ module dma_ctrl_fsm #(
                         auth_stage_overflow <= 1'b1;
                         dma_error           <= 1'b1;
                     end else begin
-                        if (auth_stage_wr + 29'd1 < total_rd_beats) begin
+                        if (auth_stage_wr + 29'd1 < total_rd_beats_q) begin
                             if (auth_stage_wr + 29'd1 >= AUTH_STAGE_BEATS) begin
                                 auth_stage_overflow <= 1'b1;
                                 dma_error           <= 1'b1;
@@ -802,7 +830,7 @@ module dma_ctrl_fsm #(
                             // A 128-bit core result can contain either one or
                             // two 64-bit payload beats.  Do not emit a phantom
                             // lower beat for an 1..8 byte final block.
-                            if (ctext_beats_enqueued + 29'd1 < total_rd_beats)
+                            if (ctext_beats_enqueued + 29'd1 < total_rd_beats_q)
                                 push_state <= 3'd1;
                             else
                                 push_state <= 3'd0;

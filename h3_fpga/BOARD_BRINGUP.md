@@ -61,6 +61,54 @@ ground.
    ciphertext/tag, LD2, and PMOD `done`. Send a tampered decrypt request and
    check the tag-fail response plus LD3/PMOD `tag_fail`.
 
+### WSL2 command to program the preserved baseline
+
+The following command invokes the **Windows** Vivado Hardware Manager from
+WSL2 and programs the existing board-verified UART-poll baseline. It is the
+recommended first recovery check before testing a new bitstream:
+
+```bash
+bash h3_fpga/scripts/program_pynq_z2_windows.sh
+```
+
+To verify only the WSL2-to-Windows Vivado launcher (without opening Hardware
+Manager or programming the FPGA), run:
+
+```bash
+H3_VIVADO_DRY_RUN=1 bash h3_fpga/scripts/program_pynq_z2_windows.sh
+```
+
+The script defaults to
+`reports/fpga_bringup_20261012_20mhz_uartpoll_14jobs/ecosecure_gateway_pynq_z2.bit`.
+To program a later artifact, explicitly name it:
+
+```bash
+H3_BITSTREAM="$PWD/h3_fpga/reports/<run-id>/ecosecure_gateway_pynq_z2.bit" \
+bash h3_fpga/scripts/program_pynq_z2_windows.sh
+```
+
+The default target pattern is `xc7z020*`; if Vivado sees multiple matching FPGA
+devices, pass the target pattern explicitly, for example
+`H3_HW_DEVICE=xc7z020_1`. The script programs JTAG only; it does not
+open or control the USB-UART serial port.
+
+### Baseline serial check in PuTTY
+
+1. Set `SW0=0` and `SW1=0` before programming.
+2. Start PuTTY on the USB-UART adapter's Windows `COM` port with `115200`,
+   `8 data bits`, `no parity`, `1 stop bit`, and `no flow control`.
+3. Run the WSL2 programming command above and wait for `PROGRAM DONE`.
+4. Move `SW0=1` once. `LD0` should light and PuTTY should show exactly one
+   `HELLO KAT PASS` line.
+5. Leave PuTTY open only for this banner check. Close it completely before
+   running `gateway_client.py`, since two programs cannot own the same COM
+   port.
+
+For the preserved UART-poll image, keep `SW1=0`; it is not a WFI/power demo.
+If there is no boot banner, set `SW0=0` for two seconds, then return it to
+`SW0=1` once. Confirm common ground and the USB-UART wiring before changing
+RTL or firmware.
+
 For the current WFI source, then clear the power counters and run:
 
 ```bash
@@ -84,8 +132,8 @@ FPGA and the next debug boundary is the UART decoder/firmware path.
 
 ## Acceptance Boundary
 
-The accepted 20 MHz run has `WNS=+7.836 ns`, `WHS=+0.021 ns`, and contains the
-copied bitstream. Vivado still reports asynchronous BRAM-control warnings
+The preserved UART-poll 20 MHz run has `WNS=+6.150 ns`, `WHS=+0.014 ns`, and
+has the board result recorded in its run summary. Vivado still reports asynchronous BRAM-control warnings
 (`REQP-1839`) and the expected no-PS7 warning (`ZPS7-1`); record these as RTL
 and platform-integration follow-up work. This closes only the functional board
 gate. Final performance timing, SAIF/VCD power analysis, and physical

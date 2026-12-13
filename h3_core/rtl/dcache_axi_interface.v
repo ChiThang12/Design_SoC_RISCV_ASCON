@@ -157,7 +157,11 @@ module dcache_axi_interface #(
     assign refill_data = refill_data_valid ? M_AXI_RDATA     : refill_data_r;
     assign refill_word = refill_data_valid ? rd_word_counter : refill_word_r;
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             rd_state        <= RD_IDLE;
             refill_busy     <= 1'b0;
@@ -260,7 +264,11 @@ module dcache_axi_interface #(
         end
     endfunction
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             ev_state      <= EV_IDLE;
             evict_busy    <= 1'b0;

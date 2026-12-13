@@ -175,7 +175,11 @@ module axi4_master_mux_2m #(
 
     assign s_bready = write_active ? (write_owner ? m1_bready : m0_bready) : 1'b0;
 
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             read_active  <= 1'b0;
             read_owner   <= 1'b0;

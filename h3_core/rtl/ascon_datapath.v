@@ -242,7 +242,14 @@ module ascon_DATAPATH #(
     end
 
     // ---- Registered output ----
+    // In the FPGA build this valid bit reaches DMA write-enable/address
+    // controls of inferred auth-stage BRAM.  Its reset must therefore be
+    // synchronous; preserve the asynchronous ASIC reset contract otherwise.
+`ifdef FPGA_SYNC_RESET
+    always @(posedge clk) begin
+`else
     always @(posedge clk or negedge rst_n) begin
+`endif
         if (!rst_n) begin
             data_out       <= 128'b0;
             data_out_valid <= 1'b0;

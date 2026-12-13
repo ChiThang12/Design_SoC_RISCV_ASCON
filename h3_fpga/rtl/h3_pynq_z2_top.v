@@ -9,6 +9,16 @@ module h3_pynq_z2_top #(
     parameter real CLKOUT0_DIVIDE_F = 12.000,
     parameter integer MTIME_TICK_DIV = 62,
     parameter [15:0] UART_BAUD_DIV = 16'd528,
+    // FPGA frequency-closure knob.  The ASCON controller still observes the
+    // same start/done contract; changing this value only trades cycles per
+    // permutation for combinational depth.  ASIC keeps its own default in
+    // h3_soc_top unless explicitly overridden by an ASIC build.
+    parameter integer ASCON_PERM_ARCH = 2,
+    parameter integer ASCON_ROUNDS_PER_CYCLE = 4,
+    // Match the accepted ASIC CPU-ICG Stage-B configuration.  This selects
+    // the portable latch-based ICG model (not the ASIC TLATNTSCAX2 macro),
+    // so the PYNQ-Z2 build exercises the same WFI/quiesce/wake behaviour.
+    parameter integer ENABLE_CPU_WFI_ICG = 1,
     // 400000 cycles is 20 ms for the 20 MHz bring-up profile.
     parameter integer INPUT_DEBOUNCE_CYCLES = 400000
 ) (
@@ -135,7 +145,11 @@ module h3_pynq_z2_top #(
         .SIM_MODE(0),
         .IMEM_INIT_FILE(IMEM_INIT_FILE),
         .MTIME_TICK_DIV(MTIME_TICK_DIV),
-        .UART_BAUD_DIV(UART_BAUD_DIV)
+        .UART_BAUD_DIV(UART_BAUD_DIV),
+        .ASCON_PERM_ARCH(ASCON_PERM_ARCH),
+        .ASCON_ROUNDS_PER_CYCLE(ASCON_ROUNDS_PER_CYCLE),
+        .ENABLE_CPU_WFI_ICG(ENABLE_CPU_WFI_ICG),
+        .CPU_ICG_SCAN_ENABLE(0)
     ) u_soc (
         .clk          (clk_100mhz),
         .por_n        (soc_reset_n),

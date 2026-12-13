@@ -7,10 +7,10 @@ This folder is the planning and task-control area for the EcoSecure Gateway
 FPGA competition demo.
 
 The selected FPGA target is **PYNQ-Z2 / Zynq-7020**. The selected RTL source is
-the reduced H3 tree:
+the canonical H3 tree:
 
 ```text
-paper2/paper2_2/ecosecure_gateway/src/soc_top.v
+h3_core/rtl/h3_soc_top.v
 ```
 
 The demo intentionally focuses on the clear research path:
@@ -18,7 +18,7 @@ The demo intentionally focuses on the clear research path:
 - RISC-V CPU control plane
 - ASCON multi-context accelerator
 - ASCON DMA path
-- dual-core/coherency evidence where needed for the paper claim
+- cache/DMA buffer-ownership evidence where needed for the paper claim
 - UART host control for board demonstration
 
 The larger root-level SoC remains useful as a reference, but it is not the

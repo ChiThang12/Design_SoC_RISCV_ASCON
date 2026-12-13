@@ -7,7 +7,7 @@ acceptance criterion is met and a log/artifact is retained.
 
 | ID | Task | Acceptance |
 | --- | --- | --- |
-| P0-1 | Create H3-specific PYNQ-Z2 wrapper for `H3/src/soc_top.v` | Wrapper compiles with H3 SoC |
+| P0-1 | Maintain the PYNQ-Z2 wrapper for canonical `h3_core/rtl/h3_soc_top.v` | Wrapper compiles with the canonical H3 SoC |
 | P0-2 | Add PYNQ-Z2 XDC pin constraints | Clock, reset, UART, and debug pins have PACKAGE_PIN + IOSTANDARD |
 | P0-3 | Decide clock source and reset path | 100 MHz clock reaches SoC; reset is stable and documented |
 | P0-4 | Generate Vivado project from H3 tree | `create_project.tcl` adds the H3 RTL, not root `soc_top.v` |
