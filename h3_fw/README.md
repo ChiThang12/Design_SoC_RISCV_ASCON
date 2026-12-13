@@ -1,57 +1,63 @@
-# Firmware
+# `h3_fw` — Firmware RISC-V cho EcoSecure Gateway (`h3_gateway.c`)
 
-`make` produces `build/h3_gateway.hex`, a BRAM image loaded by
-`h3_soc_top.IMEM_INIT_FILE`. It is the board bring-up image: it selects ECO
-mode, enables UART RX interrupts, runs the fixed NIST Ascon-AEAD128 self-test,
-prints `HELLO KAT PASS`, then enters WFI only while the UART RX FIFO is empty.
-The SoC supplies a separate FIFO-level wake signal, preventing the lost-wake
-race of the former edge-triggered interrupt path.
+Chạy `make` trong thư mục này sẽ biên dịch mã nguồn C/Assembly thành ảnh **`build/h3_gateway.hex`** để nạp vào BRAM IMEM thông qua tham số `h3_soc_top.IMEM_INIT_FILE`.
 
-`CTRL[4]` starts the hardware KAT. The ASCON slave locally loads the NIST
-key/nonce/plaintext vector, waits for the core, and exposes the result in
-`STATUS[11]` (`KAT_PASS`) or `STATUS[12]` (`KAT_FAIL`). This keeps boot proof
-independent of a long sequence of CPU MMIO configuration writes.
+---
 
-The image validates reset, CPU, UART, interrupt/WFI routing, and the ASCON
-KAT. It accepts direct AEAD packets from 1 to 16 bytes plus DMA packets of
-exactly 1 KiB or 8 KiB. The `LOAD/READ/RUN/CRC` bootloader remains later.
+## 1. Luồng Khởi động & Hoạt động
 
-## UART packet protocol
+1. Thiết lập mặc định chế độ tiết kiệm năng lượng **`ECO`**, bật ngắt nhận `UART RX`.
+2. Kích hoạt hardware self-test **NIST ASCON-AEAD128 KAT** qua `CTRL[4]`, chờ cờ `STATUS[11]` (`KAT_PASS`) hoặc `STATUS[12]` (`KAT_FAIL`) và in ra **`HELLO KAT PASS`** qua UART.
+3. Trong vòng lặp chính:
+   - Ở chế độ **`ECO`**: chỉ thực thi lệnh `WFI` khi `UART RX FIFO` rỗng (nhờ đường wake mức FIFO riêng biệt tránh lost-wake race). Khi có khung gói tin đến, CPU thức dậy, kích hoạt ASCON/DMA xử lý rồi quay về `WFI`.
+   - Ở chế độ **`PERF`**: polling trực tiếp trạng thái UART.
+4. Hỗ trợ gói tin AEAD trực tiếp (1–16 byte) và gói tin **DMA kích thước lớn (`1 KiB` và `8 KiB`)**.
 
-Request: `A5 | stream | opcode | length | nonce[16] | data[length] |
-tag[16 if decrypt] | CRC16-CCITT`.
+---
 
-Response: `5A | status | stream | opcode | length | data[length] |
-tag[16 if encrypt and status=OK] | CRC16-CCITT`. CRC starts at `stream` in a
-request and at `status` in a response, initial value `FFFF`, polynomial
-`1021`, MSB first. Streams 0/1 select context 0; streams 2/3 select context
-1. Opcode 0 encrypts, opcode 1 decrypts, opcode 2 sets `POWER_CTRL[0]` from
-the first payload byte (`1` ECO, `0` PERF), opcode 3 returns four big-endian
-32-bit counters: active, idle, ASCON-busy, wake, and opcode 4 clears those
-counters while preserving the selected power mode. A failed tag returns status
-2 and zero data length, so candidate plaintext is never sent.
+## 2. Giao thức Khung Gói Tin UART (115200 8N1)
 
-DMA opcode 5 (encrypt) and opcode 6 (decrypt) use a **big-endian 16-bit**
-length field and accept exactly 1024 or 8192 bytes. Their response likewise
-uses a 16-bit length. Opcode 5 appends a 16-byte tag on success; opcode 6
-returns no plaintext on authentication failure.
+- **Request:** `A5 | stream | opcode | length | nonce[16] | data[length] | tag[16 nếu decrypt] | CRC16-CCITT`
+- **Response:** `5A | status | stream | opcode | length | data[length] | tag[16 nếu encrypt & OK] | CRC16-CCITT`
+  - *CRC16-CCITT:* tính từ `stream` (Request) hoặc `status` (Response), giá trị khởi tạo `0xFFFF`, đa thức `0x1021`, MSB first.
+  - *Ngữ cảnh:* `stream 0/1` chọn **Context 0**; `stream 2/3` chọn **Context 1**.
 
-| Status | Meaning |
-| --- | --- |
+| Opcode | Chức năng |
+| :---: | :--- |
+| `0` | Mã hóa trực tiếp (1–16 byte) |
+| `1` | Giải mã trực tiếp (Fail-Closed: sai Tag trả về `status = 2`, `length = 0`) |
+| `2` | Chuyển chế độ nguồn qua `POWER_CTRL[0]` (`1` = ECO, `0` = PERF) |
+| `3` | Đọc 4 bộ đếm PPA 32-bit big-endian (`active`, `idle`, `ascon_busy`, `wake`) |
+| `4` | Xóa bộ đếm PPA (giữ nguyên chế độ ECO/PERF đang chọn) |
+| `5` | Mã hóa **DMA** (`length` 16-bit big-endian: `1024` hoặc `8192` byte) |
+| `6` | Giải mã **DMA** (`length` 16-bit big-endian: `1024` hoặc `8192` byte, Fail-Closed) |
+
+| Status | Ý nghĩa |
+| :---: | :--- |
 | `0` | `OK` |
-| `1` | `BAD_FRAME` (format, length, stream, opcode, or CRC rejected) |
-| `2` | `TAG_FAIL` (no plaintext emitted) |
+| `1` | `BAD_FRAME` (sai format, độ dài, stream, opcode hoặc CRC) |
+| `2` | `TAG_FAIL` (xác thực thất bại — không xuất bất kỳ byte plaintext nào) |
 | `3` | `TIMEOUT` |
 
-## Memory map
+---
 
-| Block | Base address |
-| --- | --- |
-| ASCON/DMA | `0x2000_0000` |
-| SoC control and power counters | `0x3000_0000` |
-| CLINT | `0x4000_0000` |
-| UART | `0x5000_0000` |
+## 3. Bản đồ Địa chỉ Bộ nhớ Ngoại vi (Memory Map)
 
-Power-control registers are `POWER_CTRL=0x3000_0040` and the counters start at
-`0x3000_0044`. Bit 0 of `POWER_CTRL` selects ECO (`1`) or PERF (`0`); bit 1
-clears the counters.
+| Khối ngoại vi | Địa chỉ nền (Base Address) | Ghi chú |
+| :--- | :--- | :--- |
+| **ASCON / DMA** | `0x2000_0000` | `CONTEXT_SEL` tại offset `0x008` |
+| **SoC Ctrl & Power Monitor** | `0x3000_0000` | `POWER_CTRL = 0x3000_0040`, bộ đếm từ `0x3000_0044` |
+| **CLINT (Timer / IRQ)** | `0x4000_0000` | Bộ đếm thời gian & ngắt lõi |
+| **UART (115200 8N1)** | `0x5000_0000` | Giao tiếp host / cụm cảm biến |
+
+---
+
+## 4. Lệnh Biên dịch
+
+```bash
+# Build ảnh firmware mặc định (build/h3_gateway.hex)
+make -C h3_fw clean all
+
+# Build ảnh chỉ chạy KAT-only (dùng cho testbench tb_h3_firmware_kat)
+make -C h3_fw clean all CPPFLAGS=-DH3_KAT_ONLY
+```

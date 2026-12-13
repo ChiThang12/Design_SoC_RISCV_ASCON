@@ -1,67 +1,53 @@
-# H3 ASIC Flow
+# `h3_asic` — Luồng Tổng hợp & Phân tích Công suất ASIC 45nm (`gpdk045`)
 
-This directory is the ASIC-only flow for the canonical EcoSecure RTL. It is
-kept separate from `h3_fpga/`: FPGA timing/power reports must not be mixed
-with ASIC power claims.
+`h3_asic/` chứa toàn bộ script, ràng buộc (`.sdc`), bài test và báo cáo tổng hợp/công suất cho thiết kế **EcoSecure Gateway (`h3_soc_top`)** trên thư viện công nghệ **ASIC 45nm (`gpdk045`)**. Thư mục này được tách biệt hoàn toàn với `h3_fpga/` để không trộn lẫn số liệu FPGA và ASIC.
 
-Follow [ASIC_FLOW_GUIDE.md](ASIC_FLOW_GUIDE.md) for the complete execution
-order. `SERVER_HANDOFF.md` records the non-secret server context for future
-sessions.
+---
 
-## Flow
+## 1. Quy trình Thực thi trên Server Cadence
 
 ```text
-RTL + technology libraries
-  -> Genus synthesis
-  -> Innovus place and route
-  -> SPEF/parasitic extraction
-  -> Voltus or Joules power analysis
-  -> matched ECO/PERF comparison
+RTL + Thư viện công nghệ (gpdk045 + SRAM Liberty/LEF)
+  ├──► Cadence Genus 23.10   (Tổng hợp logic @ 250 MHz)
+  ├──► Cadence Xcelium 23.09 (Mô phỏng regression 19/19 PASS & xuất VCD)
+  └──► Cadence Joules        (Đo công suất động & năng lượng/gói từ VCD thực tế)
 ```
 
-The current design is **not yet clock-gated**. The first ASIC run should
-establish a baseline. Clock gating or other power RTL changes must be separate
-experiments, each followed by simulation, synthesis, timing, and power.
+- Tài liệu hướng dẫn chi tiết từng bước nằm tại [ASIC_FLOW_GUIDE.md](ASIC_FLOW_GUIDE.md) và [LOW_POWER_THROUGHPUT_IMPLEMENTATION_GUIDE.md](LOW_POWER_THROUGHPUT_IMPLEMENTATION_GUIDE.md).
+- Sổ theo dõi các mốc chạy trên server: [PHASE_RUN_LEDGER.md](PHASE_RUN_LEDGER.md).
 
-## Inputs to provide
+---
 
-Copy technology files to a server-local directory and set the variables in
-`config/h3_asic.env` (do not commit foundry data):
+## 2. Kết quả Tiêu biểu Đã Chốt (`250 MHz` CPU-ICG Stage-B)
 
-- standard-cell `.lib`/`.db` for every PVT corner;
-- standard-cell LEF and technology LEF;
-- extraction/QRC technology files;
-- SRAM macro LEF, Liberty, and black-box Verilog, if memories are mapped to macros;
-- Cadence installation commands or module setup;
-- target voltage, frequency, process corners, and operating conditions;
-- clock/reset and IO assumptions for the ASIC top.
+- **Tổng hợp (Cadence Genus 23.10 @ 250 MHz, chu kỳ `4.0 ns`):**
+  - **`WNS +18.9 ps`**, `TNS = 0`, 0 vi phạm Setup.
+  - Tổng số cells: **`70,069` instances** (gồm **`76` SRAM macros** + **`41` Latch-ICG cells** `1× TLATNTSCAX2` + `40× TLATNCAX2`).
+  - Diện tích tổng: **`39.22 mm²`** (trong đó std-cell logic chỉ chiếm **`0.231 mm²`**).
+- **Kiểm chứng Xcelium pre-CDC Regression:** **`19 / 19` nhóm test PASS** (xem `reports/H3_XCELIUM_PRE_CDC_REGRESSION_20261016.md`).
+- **Công suất & Năng lượng (Cadence Joules + Matched VCD @ 250 MHz):**
+  - **Active 1-KiB DMA (`1,158` chu kỳ):** Thông lượng **`1.769 Gbit/s`**, năng lượng **`0.416 µJ/pkt`** (giảm **26.6×** so với mốc `11.090 µJ/pkt` ở 100 MHz chưa gate).
+  - **Idle (`WFI + ICG` trong cửa sổ `500 µs`):**
+    - CPU0 Dynamic Power: **`1.468 mW → 0.026 mW`** (**giảm `-98.21%`**, tiết kiệm `0.721 µJ`).
+    - SRAM Dynamic Power: **giảm `-94.95%`** nhờ `40× TLATNCAX2`.
 
-## Commands
+---
 
-From this directory on the server:
+## 3. Cấu trúc Thư mục & Lệnh Mẫu
+
+| Thành phần | Mô tả |
+| :--- | :--- |
+| `config/` | Mẫu biến môi trường thư viện PDK (`h3_asic.env.example` — không commit file PDK bản quyền lên Git) |
+| `constraints/` | File ràng buộc thời gian `.sdc` cho các mốc 100 / 200 / 250 MHz |
+| `scripts/` | Các script `.csh` / `.tcl` chạy Genus, Xcelium, Joules trên server Cadence |
+| `reports/` | Báo cáo tổng hợp, Joules VCD và kiểm chứng pre-CDC |
 
 ```bash
-cp config/h3_asic.env.example config/h3_asic.env
-$EDITOR config/h3_asic.env
+# Kiểm tra đầu vào PDK trên server (sau khi cấu hình config/h3_asic.env)
 bash scripts/check_inputs.sh
 
-# Baseline synthesis
+# Chạy tổng hợp Genus / mô phỏng Xcelium / đo công suất Joules
 genus -batch -files scripts/run_genus.tcl
-
-# Physical implementation, after synthesis succeeds
-innovus -batch -files scripts/run_innovus.tcl
-
-# Power requires a matching VCD/SAIF and the post-route database.
-voltus -files scripts/run_power.tcl
 ```
 
-The commands are intentionally conservative placeholders until the process
-library and the server's Cadence version are known. The scripts archive input
-paths, tool versions, git revision, timing, area, and power provenance.
-
-## Claim boundary
-
-RTL/pre-layout power is an estimate. Post-route power with extracted SPEF and
-matched activity is the preferred ASIC result. Report dynamic, leakage, total
-power, energy per packet, clock frequency, voltage, PVT corner, activity source,
-and observation window separately for ECO and PERF.
+> **Ranh giới kỹ thuật:** Kết quả công suất từ Joules là đo **pre-layout** dựa trên VCD chuẩn xác; các bước đóng dấu cuối cùng (sign-off) cần kết hợp SPEF sau P&R và kiểm tra CDC khi tách miền xung nhịp độc lập.
